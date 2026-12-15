@@ -3,9 +3,10 @@ import { supabase } from '../supabase';
 import { useAuth } from '../auth';
 import type { Game } from '../types';
 import {
-  errorMessage, formatCoins, formatOdds, formatTime, fromLocalInput, outcomeLabel, sortOutcomes, toLocalInput,
+  chanceFromOdds, errorMessage, formatCoins, formatOdds, formatTime, fromLocalInput, outcomeLabel, sortOutcomes, toLocalInput,
 } from '../util';
 import ConfirmDialog from '../components/ConfirmDialog';
+import OddsEditor, { readOdds, useOddsEditor } from '../components/OddsEditor';
 import { Empty, ErrorState, Loading } from '../components/States';
 
 /* Hiding this page is only cosmetic: every admin RPC checks the admins table itself. */
@@ -101,22 +102,19 @@ function oddsOf(g: Game, kind: 'home' | 'away' | 'draw') {
   return g.outcomes.find((o) => o.kind === kind)?.odds;
 }
 
-function validOdds(s: string) {
-  const n = Number(s);
-  return s.trim() !== '' && Number.isFinite(n) && n > 1 && n <= 1000 && /^\d+(\.\d{1,2})?$/.test(s.trim());
-}
-
 function GameForm({ onDone, onCancel }: { onDone: () => void; onCancel: () => void }) {
-  const [f, setF] = useState({ sport: '', league: '', home: '', away: '', start: '', homeOdds: '', awayOdds: '', drawOdds: '' });
+  const [f, setF] = useState({ sport: '', league: '', home: '', away: '', start: '' });
   const [offerDraw, setOfferDraw] = useState(false);
+  const oddsState = useOddsEditor();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (!validOdds(f.homeOdds) || !validOdds(f.awayOdds) || (offerDraw && !validOdds(f.drawOdds))) {
-      setError('Odds must be greater than 1 with at most 2 decimals (for example 1.85).');
+    const { odds, error: oddsError } = readOdds(oddsState, offerDraw);
+    if (!odds) {
+      setError(oddsError);
       return;
     }
     if (!f.start || new Date(f.start) <= new Date()) {
@@ -128,8 +126,7 @@ function GameForm({ onDone, onCancel }: { onDone: () => void; onCancel: () => vo
     const { error } = await supabase.rpc('create_game', {
       p_sport: f.sport, p_league: f.league, p_home_team: f.home, p_away_team: f.away,
       p_starts_at: fromLocalInput(f.start),
-      p_home_odds: Number(f.homeOdds), p_away_odds: Number(f.awayOdds),
-      p_draw_odds: offerDraw ? Number(f.drawOdds) : null,
+      p_home_odds: odds.home, p_away_odds: odds.away, p_draw_odds: odds.draw,
     });
     setBusy(false);
     if (error) setError(errorMessage(error));
@@ -146,17 +143,11 @@ function GameForm({ onDone, onCancel }: { onDone: () => void; onCancel: () => vo
         <label className="field"><span>Away team</span><input required maxLength={80} value={f.away} onChange={set('away')} /></label>
       </div>
       <label className="field"><span>Start time (your local time)</span><input type="datetime-local" required value={f.start} onChange={set('start')} /></label>
-      <div className="grid-3">
-        <label className="field"><span>Home odds</span><input inputMode="decimal" required value={f.homeOdds} onChange={set('homeOdds')} placeholder="1.85" /></label>
-        <label className="field"><span>Away odds</span><input inputMode="decimal" required value={f.awayOdds} onChange={set('awayOdds')} placeholder="2.10" /></label>
-        {offerDraw && (
-          <label className="field"><span>Draw odds</span><input inputMode="decimal" required value={f.drawOdds} onChange={set('drawOdds')} placeholder="3.20" /></label>
-        )}
-      </div>
       <label className="check">
         <input type="checkbox" checked={offerDraw} onChange={(e) => setOfferDraw(e.target.checked)} />
         <span>Offer a Draw outcome</span>
       </label>
+      <OddsEditor state={oddsState} hasDraw={offerDraw} homeLabel={f.home.trim()} awayLabel={f.away.trim()} />
       {error && <p className="error-text" role="alert">{error}</p>}
       <div className="actions">
         <button type="button" className="btn btn-secondary" onClick={onCancel} disabled={busy}>Cancel</button>
@@ -206,7 +197,7 @@ function AdminGameCard({ game: g, onChanged }: { game: Game; onChanged: () => vo
       <p className="muted small">{formatTime(g.starts_at)}</p>
       <p className="odds-line">
         {sortOutcomes(g.outcomes).map((o) => (
-          <span key={o.id}>{outcomeLabel(g, o.kind)} <strong>{formatOdds(o.odds)}</strong></span>
+          <span key={o.id}>{outcomeLabel(g, o.kind)} <strong>{formatOdds(o.odds)}</strong> <span className="muted">({chanceFromOdds(o.odds)}%)</span></span>
         ))}
       </p>
 
@@ -268,26 +259,23 @@ function AdminGameCard({ game: g, onChanged }: { game: Game; onChanged: () => vo
 
 function EditGame({ game: g, onDone, onCancel }: { game: Game; onDone: () => void; onCancel: () => void }) {
   const hasDraw = g.outcomes.some((o) => o.kind === 'draw');
-  const [f, setF] = useState({
-    start: toLocalInput(g.starts_at),
-    home: formatOdds(oddsOf(g, 'home') ?? 0),
-    away: formatOdds(oddsOf(g, 'away') ?? 0),
-    draw: hasDraw ? formatOdds(oddsOf(g, 'draw') ?? 0) : '',
-  });
+  const [start, setStart] = useState(toLocalInput(g.starts_at));
+  const oddsState = useOddsEditor({ home: oddsOf(g, 'home') ?? 2, away: oddsOf(g, 'away') ?? 2, draw: oddsOf(g, 'draw') });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (!validOdds(f.home) || !validOdds(f.away) || (hasDraw && !validOdds(f.draw))) {
-      setError('Odds must be greater than 1 with at most 2 decimals.');
+    const { odds, error: oddsError } = readOdds(oddsState, hasDraw);
+    if (!odds) {
+      setError(oddsError);
       return;
     }
     setBusy(true);
     setError(null);
     const { error } = await supabase.rpc('update_game', {
-      p_game_id: g.id, p_starts_at: fromLocalInput(f.start),
-      p_home_odds: Number(f.home), p_away_odds: Number(f.away), p_draw_odds: hasDraw ? Number(f.draw) : null,
+      p_game_id: g.id, p_starts_at: fromLocalInput(start),
+      p_home_odds: odds.home, p_away_odds: odds.away, p_draw_odds: odds.draw,
     });
     setBusy(false);
     if (error) setError(errorMessage(error));
@@ -297,13 +285,9 @@ function EditGame({ game: g, onDone, onCancel }: { game: Game; onDone: () => voi
   return (
     <form className="form" onSubmit={submit}>
       <label className="field"><span>Start time (your local time)</span>
-        <input type="datetime-local" required value={f.start} onChange={(e) => setF({ ...f, start: e.target.value })} />
+        <input type="datetime-local" required value={start} onChange={(e) => setStart(e.target.value)} />
       </label>
-      <div className="grid-3">
-        <label className="field"><span>Home odds</span><input inputMode="decimal" required value={f.home} onChange={(e) => setF({ ...f, home: e.target.value })} /></label>
-        <label className="field"><span>Away odds</span><input inputMode="decimal" required value={f.away} onChange={(e) => setF({ ...f, away: e.target.value })} /></label>
-        {hasDraw && <label className="field"><span>Draw odds</span><input inputMode="decimal" required value={f.draw} onChange={(e) => setF({ ...f, draw: e.target.value })} /></label>}
-      </div>
+      <OddsEditor state={oddsState} hasDraw={hasDraw} homeLabel={g.home_team} awayLabel={g.away_team} />
       <p className="muted small">Existing bets keep the odds they were placed at.</p>
       {error && <p className="error-text" role="alert">{error}</p>}
       <div className="actions">

@@ -188,6 +188,7 @@ input:focus, select:focus { border-color: var(--accent); outline: none; }
   max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .outcome-odds { font-weight: 700; font-variant-numeric: tabular-nums; }
+.outcome-chance { font-size: 0.72rem; color: var(--muted); white-space: nowrap; }
 .outcome.active .outcome-label, .outcome.active .outcome-odds { color: var(--accent); }
 
 .filters { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
@@ -311,6 +312,55 @@ input:focus, select:focus { border-color: var(--accent); outline: none; }
 .slip-odds { display: flex; justify-content: space-between; align-items: baseline; }
 .odds-value, .payout-value { font-weight: 700; font-size: 1.15rem; font-variant-numeric: tabular-nums; }
 .payout-value { color: var(--accent); }
+.odds-chance { font-size: 0.85rem; font-weight: 400; }
+.slip-return { display: flex; flex-direction: column; gap: 4px; }
+.slip-return .slip-odds { gap: 12px; }
+.slip-profit { text-align: right; }
+
+/* ---------- Odds editor (admin) ---------- */
+.odds-editor {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 12px 14px 14px;
+  margin: 0;
+  min-width: 0;
+  display: flex; flex-direction: column; gap: 10px;
+}
+.odds-editor-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.odds-editor legend { float: left; padding: 0; font-size: 0.875rem; color: var(--muted); }
+.mini-tabs {
+  display: flex; gap: 2px;
+  background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 2px;
+}
+.mini-tabs button {
+  min-height: var(--tap); min-width: 64px; padding: 0 12px;
+  border: 0; border-radius: 8px; background: none; color: var(--muted);
+  font-size: 0.85rem; font-weight: 600; cursor: pointer;
+}
+.mini-tabs button.active { background: var(--surface-2); color: var(--text); }
+.odds-row {
+  display: grid; align-items: center; gap: 4px 12px;
+  grid-template-columns: 110px minmax(0, 1fr);
+  grid-template-areas: 'label label' 'input result';
+}
+.odds-row > :first-child { grid-area: label; }
+.odds-row > :nth-child(2) { grid-area: input; }
+.odds-row > :nth-child(3) { grid-area: result; }
+.odds-row-label { font-size: 0.9rem; overflow-wrap: anywhere; }
+@media (min-width: 480px) {
+  .odds-row { grid-template-columns: minmax(0, 1fr) 110px minmax(90px, auto); grid-template-areas: 'label input result'; }
+  .odds-row-label { font-size: 1rem; }
+}
+.odds-row-auto {
+  min-height: var(--tap); display: flex; align-items: center; padding: 0 12px;
+  border: 1px dashed var(--border); border-radius: 10px; color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.odds-row-result { font-size: 0.85rem; color: var(--muted); text-align: right; white-space: nowrap; }
+.odds-row-result strong { color: var(--text); font-variant-numeric: tabular-nums; }
+.input-suffix { position: relative; display: block; }
+.input-suffix input { padding-right: 28px; }
+.input-suffix span { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
 
 /* ---------- Dialog ---------- */
 .overlay {

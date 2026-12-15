@@ -54,3 +54,13 @@ export function sortOutcomes<T extends { kind: OutcomeKind }>(outcomes: T[]): T[
   const order: Record<OutcomeKind, number> = { home: 0, draw: 1, away: 2 };
   return [...outcomes].sort((a, b) => order[a.kind] - order[b.kind]);
 }
+
+/** Implied win chance in whole percent: 2.00 → 50. */
+export function chanceFromOdds(odds: number): number {
+  return Math.round(100 / Number(odds));
+}
+
+/** Fair decimal odds for a win chance in percent: 60 → 1.67. */
+export function oddsFromChance(pct: number): number {
+  return Math.round(10000 / pct) / 100;
+}

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { supabase } from '../supabase';
 import { useAuth } from '../auth';
 import type { Selection } from '../types';
-import { errorMessage, formatCoins, formatOdds, formatTime, outcomeLabel, payout } from '../util';
+import { chanceFromOdds, errorMessage, formatCoins, formatOdds, formatTime, outcomeLabel, payout } from '../util';
 
 interface Props {
   selection: Selection | null;
@@ -101,7 +101,8 @@ export default function BetSlip({ selection, onClose, onOddsChanged, onStale }: 
               <dt>Pick</dt><dd>{placed.label}</dd>
               <dt>Stake</dt><dd>{formatCoins(placed.stake)}</dd>
               <dt>Odds</dt><dd>{formatOdds(placed.odds)}</dd>
-              <dt>Potential payout</dt><dd>{formatCoins(placed.payout)}</dd>
+              <dt>Returns if it wins</dt><dd>{formatCoins(placed.payout)}</dd>
+              <dt>Profit</dt><dd>+{formatCoins(placed.payout - placed.stake)}</dd>
             </dl>
             <button className="btn btn-secondary btn-block" onClick={onClose}>Done</button>
           </div>
@@ -117,7 +118,10 @@ export default function BetSlip({ selection, onClose, onOddsChanged, onStale }: 
             </div>
             <div className="slip-odds">
               <span className="muted">Odds</span>
-              <span className="odds-value">{formatOdds(selection.outcome.odds)}</span>
+              <span className="odds-value">
+                {formatOdds(selection.outcome.odds)}
+                <span className="muted odds-chance"> · {chanceFromOdds(selection.outcome.odds)}% chance</span>
+              </span>
             </div>
             <label className="field">
               <span>Stake</span>
@@ -127,9 +131,16 @@ export default function BetSlip({ selection, onClose, onOddsChanged, onStale }: 
                 {tooMuch ? 'Stake is more than your balance.' : `Balance: ${formatCoins(balance)} coins`}
               </small>
             </label>
-            <div className="slip-odds">
-              <span className="muted">Potential payout</span>
-              <span className="payout-value">{stakeValid ? formatCoins(payout(stake, selection.outcome.odds)) : '—'}</span>
+            <div className="slip-return">
+              <div className="slip-odds">
+                <span className="muted">If it wins, you get back</span>
+                <span className="payout-value">{stakeValid ? formatCoins(payout(stake, selection.outcome.odds)) : '—'}</span>
+              </div>
+              {stakeValid && (
+                <p className="muted small slip-profit">
+                  Your {formatCoins(stake)} stake + {formatCoins(payout(stake, selection.outcome.odds) - stake)} profit
+                </p>
+              )}
             </div>
             {notice && <p className="notice" role="status">{notice}</p>}
             {error && <p className="error-text" role="alert">{error}</p>}

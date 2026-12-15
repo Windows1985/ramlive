@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { supabase } from '../supabase';
 import type { Game, Selection } from '../types';
-import { errorMessage, formatOdds, formatTime, outcomeLabel, sortOutcomes } from '../util';
+import { chanceFromOdds, errorMessage, formatOdds, formatTime, outcomeLabel, sortOutcomes } from '../util';
 import BetSlip from '../components/BetSlip';
 import { Empty, ErrorState, Loading } from '../components/States';
 
@@ -46,6 +46,7 @@ export default function Games() {
     <div className="with-slip">
       <section className="content">
         <h1 className="page-title">Upcoming games</h1>
+        <p className="muted page-sub">Tap a team to bet. Odds show what each coin pays back: 2.00 doubles your stake.</p>
 
         <div className="filters">
           <label className="field field-inline">
@@ -92,6 +93,7 @@ export default function Games() {
                       onClick={() => setSelection({ game: g, outcome: o })}>
                       <span className="outcome-label">{outcomeLabel(g, o.kind)}</span>
                       <span className="outcome-odds">{formatOdds(o.odds)}</span>
+                      <span className="outcome-chance">{chanceFromOdds(o.odds)}% chance</span>
                     </button>
                   );
                 })}

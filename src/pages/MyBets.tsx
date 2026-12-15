@@ -73,7 +73,7 @@ export default function MyBets() {
                 <div><dt>Stake</dt><dd>{formatCoins(b.stake)}</dd></div>
                 <div><dt>Odds</dt><dd>{formatOdds(b.odds)}</dd></div>
                 <div>
-                  <dt>{b.status === 'pending' ? 'To win' : b.status === 'refunded' ? 'Returned' : 'Paid'}</dt>
+                  <dt>{b.status === 'pending' ? 'Returns if won' : b.status === 'refunded' ? 'Refunded' : 'Paid out'}</dt>
                   <dd>
                     {formatCoins(b.status === 'won' || b.status === 'pending' ? b.potential_payout
                       : b.status === 'refunded' ? b.stake : 0)}

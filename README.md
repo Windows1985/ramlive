@@ -89,6 +89,15 @@ One-time setup:
 
 The Vite `base` is `/ramlive/` (see `vite.config.ts`). If you rename the repo, change it there and update the URLs in section 2.
 
+## Setting odds (admin)
+
+When adding or editing a game you can enter odds two ways:
+
+- **Win %** (the default for new games): type each team's chance of winning. The last outcome is filled in automatically so the total is 100%. Odds are calculated as `100 ÷ chance`, so 60% gives 1.67, 50% gives 2.00 and 25% gives 4.00.
+- **Odds**: type exact decimal odds, for example copied from a sportsbook. Each outcome's implied chance and the overall total are shown as you type. The edit form opens in this mode, so saving without changes keeps the odds exactly as they were.
+
+Players see each team's chance next to its odds. The bet slip shows what they get back and the profit.
+
 ## 5. Make your account the first admin
 
 Sign up in the app first. Then, in **Supabase > SQL Editor** (which runs as the database owner, so it bypasses RLS), run:
