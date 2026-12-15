@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '../supabase';
 import type { Bet, BetStatus } from '../types';
-import { errorMessage, formatCoins, formatOdds, formatTime, outcomeLabel } from '../util';
+import { errorMessage, formatCoins, formatOdds, formatTime, outcomeLabel, propLabel } from '../util';
 import { Empty, ErrorState, Loading } from '../components/States';
 
 const TABS: { key: BetStatus; label: string }[] = [
@@ -21,7 +21,7 @@ export default function MyBets() {
     // RLS returns only the signed-in user's bets.
     const { data, error } = await supabase
       .from('bets')
-      .select('id, stake, odds, potential_payout, status, created_at, games(home_team, away_team, league, sport, starts_at, status, home_score, away_score), outcomes!bets_outcome_id_fkey(kind)')
+      .select('id, stake, odds, potential_payout, status, created_at, games(home_team, away_team, league, sport, starts_at, status, home_score, away_score), outcomes!bets_outcome_id_fkey(kind, prop_id, props!outcomes_prop_id_fkey(player, stat, threshold, status, result_value))')
       .order('created_at', { ascending: false });
     if (error) setError(errorMessage(error));
     else setBets(data as unknown as Bet[]);
@@ -56,7 +56,13 @@ export default function MyBets() {
       <ul className="list">
         {shown.map((b) => {
           const g = b.games;
+          const prop = b.outcomes.props;
           const finished = g.status === 'settled' && g.home_score !== null;
+          const detail = prop
+            ? prop.status === 'settled'
+              ? ` · Final: ${prop.result_value} ${prop.stat}`
+              : prop.status === 'void' ? ' · Prop void' : ` · ${formatTime(g.starts_at)}`
+            : finished ? ` · Final ${g.home_score}–${g.away_score}` : ` · ${formatTime(g.starts_at)}`;
           return (
             <li key={b.id} className="card">
               <div className="card-meta">
@@ -64,10 +70,11 @@ export default function MyBets() {
                 <span className={`badge badge-${b.status}`}>{b.status}</span>
               </div>
               <p className="slip-pick">{outcomeLabel(g, b.outcomes.kind)}</p>
+              {prop && <p className="slip-prop">{propLabel(prop)}</p>}
               <p className="muted small">
                 {g.home_team} vs {g.away_team}
-                {finished ? ` · Final ${g.home_score}–${g.away_score}` : ` · ${formatTime(g.starts_at)}`}
-                {g.status === 'void' ? ' · Void' : ''}
+                {detail}
+                {g.status === 'void' ? ' · Game void' : ''}
               </p>
               <dl className="kv kv-row">
                 <div><dt>Stake</dt><dd>{formatCoins(b.stake)}</dd></div>

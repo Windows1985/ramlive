@@ -1,4 +1,4 @@
-import type { Game, OutcomeKind } from './types';
+import type { Game, OutcomeKind, Prop } from './types';
 
 const dateFmt = new Intl.DateTimeFormat(undefined, {
   weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZoneName: 'short',
@@ -26,7 +26,23 @@ export function payout(stake: number, odds: number): number {
 export function outcomeLabel(game: Pick<Game, 'home_team' | 'away_team'>, kind: OutcomeKind): string {
   if (kind === 'home') return game.home_team;
   if (kind === 'away') return game.away_team;
+  if (kind === 'yes') return 'Yes';
+  if (kind === 'no') return 'No';
   return 'Draw';
+}
+
+/** "J. Smith: 10+ rebounds" */
+export function propLabel(p: Pick<Prop, 'player' | 'stat' | 'threshold'>): string {
+  return `${p.player}: ${p.threshold}+ ${p.stat}`;
+}
+
+/** What the user is backing, e.g. "Rams" or "Yes · J. Smith: 10+ rebounds". */
+export function pickLabel(
+  game: Pick<Game, 'home_team' | 'away_team'>,
+  kind: OutcomeKind,
+  prop?: Pick<Prop, 'player' | 'stat' | 'threshold'> | null,
+): string {
+  return prop ? `${outcomeLabel(game, kind)} · ${propLabel(prop)}` : outcomeLabel(game, kind);
 }
 
 /** Value for <input type="datetime-local"> in local time. */
@@ -51,7 +67,7 @@ export function errorMessage(err: unknown): string {
 }
 
 export function sortOutcomes<T extends { kind: OutcomeKind }>(outcomes: T[]): T[] {
-  const order: Record<OutcomeKind, number> = { home: 0, draw: 1, away: 2 };
+  const order: Record<OutcomeKind, number> = { home: 0, draw: 1, away: 2, yes: 0, no: 1 };
   return [...outcomes].sort((a, b) => order[a.kind] - order[b.kind]);
 }
 

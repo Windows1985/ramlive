@@ -82,7 +82,7 @@ select tests.throws(format($$select public.settle_game(%L, 1, 0)$$, :'g1'), 'Not
 select tests.throws(format($$select public.void_game(%L)$$, :'g1'), 'Not authorized');
 select tests.throws(format($$select public.adjust_balance(%L, 100000, 'gift')$$, :'bob'), 'Not authorized');
 select tests.throws($$select * from public.admin_list_users()$$, 'Not authorized');
-select tests.throws(format($$select public._refund_game_bets(%L)$$, :'g1'), '%permission denied%');
+select tests.throws(format($$select public._refund_bets(%L, null, true)$$, :'g1'), '%permission denied%');
 
 \echo '--- clients cannot write tables directly'
 select tests.throws(format($$update public.profiles set balance = 999999 where id = %L$$, :'bob'), '%permission denied%');
@@ -198,6 +198,107 @@ select tests.ok(public.adjust_balance(:'carol', 25, 'goodwill') = 25, 'credit');
 select tests.ok((select count(*) from public.admin_list_users()) = 3, 'admin lists users');
 reset role;
 select tests.ok((select count(*) from public.transactions where kind = 'admin_adjust' and reason is not null and created_by = :'alice') = 2, 'adjustments logged with reason and admin');
+
+\echo '--- player props'
+reset role;
+select balance as bob_start from public.profiles where id = :'bob' \gset
+set role authenticated;
+set request.jwt.claim.sub = 'a0000000-0000-0000-0000-000000000001';
+select public.create_game('Basketball', 'NBA', 'Kings', 'Jets', now() + interval '1 day', 1.50, 2.50) as g5 \gset
+select public.create_game('Basketball', 'NBA', 'Suns2', 'Stars', now() + interval '1 day', 1.90, 1.90) as g6 \gset
+select public.create_prop(:'g5', 'J. Smith', 'rebounds', 10, 1.80, 2.00) as p1 \gset
+select public.create_prop(:'g5', 'K. Lee', 'blocks', 3, 3.00, 1.40) as p2 \gset
+select public.create_prop(:'g6', 'M. Cruz', 'points', 25, 2.20, 1.65) as p3 \gset
+select public.create_prop(:'g6', 'M. Cruz', 'assists', 8, 2.50, 1.50) as p4 \gset
+select tests.throws(format($$select public.create_prop(%L, 'X', 'points', 0, 2, 2)$$, :'g5'), '%1 or more%');
+select tests.throws(format($$select public.create_prop(%L, 'X', 'points', 5, 1, 2)$$, :'g5'), '%greater than 1%');
+select tests.throws(format($$select public.create_prop(%L, '  ', 'points', 5, 2, 2)$$, :'g5'), '%required%');
+select tests.throws(format($$select public.create_prop(%L, 'X', 'points', 5, 2, 2)$$, :'g1'), 'Props can only be added before the game starts');
+reset role;
+select id as g5_home from public.outcomes where game_id = :'g5' and prop_id is null and kind = 'home' \gset
+select id as g6_home from public.outcomes where game_id = :'g6' and prop_id is null and kind = 'home' \gset
+select id as p1_yes from public.outcomes where prop_id = :'p1' and kind = 'yes' \gset
+select id as p1_no from public.outcomes where prop_id = :'p1' and kind = 'no' \gset
+select id as p2_yes from public.outcomes where prop_id = :'p2' and kind = 'yes' \gset
+select id as p3_yes from public.outcomes where prop_id = :'p3' and kind = 'yes' \gset
+select id as p4_yes from public.outcomes where prop_id = :'p4' and kind = 'yes' \gset
+-- a prop outcome must sit on the prop's own game (composite FK)
+insert into public.props (game_id, player, stat, threshold) values (:'g6', 'FK test', 'points', 1) returning id as pfk \gset
+select tests.throws(format($$insert into public.outcomes (game_id, prop_id, kind, odds) values (%L, %L, 'yes', 2)$$, :'g1', :'pfk'), '%foreign key%');
+delete from public.props where id = :'pfk';
+select tests.throws(format($$insert into public.outcomes (game_id, kind, odds) values (%L, 'yes', 2)$$, :'g5'), '%outcomes_kind_check%');
+
+set role authenticated;
+set request.jwt.claim.sub = 'b0000000-0000-0000-0000-000000000002';
+select tests.throws(format($$select public.create_prop(%L, 'X', 'points', 5, 2, 2)$$, :'g5'), 'Not authorized');
+select tests.throws(format($$select public.update_prop(%L, 5, 5)$$, :'p1'), 'Not authorized');
+select tests.throws(format($$select public.settle_prop(%L, 99)$$, :'p1'), 'Not authorized');
+select tests.throws(format($$select public.void_prop(%L)$$, :'p1'), 'Not authorized');
+select tests.throws($$insert into public.props (game_id, player, stat, threshold) values (gen_random_uuid(), 'a', 'b', 1)$$, '%permission denied%');
+select tests.throws($$update public.props set status = 'void'$$, '%permission denied%');
+select tests.ok((select count(*) from public.props) = 4, 'users can read props');
+select tests.throws(format($$select public.place_bet(%L, 100, 2.50)$$, :'p1_yes'), 'ODDS_CHANGED');
+select public.place_bet(:'g5_home', 100, 1.50);
+select public.place_bet(:'p1_yes', 100, 1.80);
+select public.place_bet(:'p1_no', 50, 2.00);
+select public.place_bet(:'p2_yes', 100, 3.00);
+select public.place_bet(:'g6_home', 40, 1.90);
+select public.place_bet(:'p3_yes', 60, 2.20);
+set request.jwt.claim.sub = 'a0000000-0000-0000-0000-000000000001';
+select public.place_bet(:'p1_no', 100, 2.00);
+
+\echo '--- prop odds change keeps old bets'
+select public.update_prop(:'p1', 1.60, 2.30);
+select tests.throws(format($$select public.update_prop(%L, 1, 2)$$, :'p1'), '%greater than 1%');
+set request.jwt.claim.sub = 'b0000000-0000-0000-0000-000000000002';
+select tests.throws(format($$select public.place_bet(%L, 10, 1.80)$$, :'p1_yes'), 'ODDS_CHANGED');
+reset role;
+select tests.ok((select odds from public.bets where outcome_id = :'p1_yes' and user_id = :'bob') = 1.80, 'bob''s prop bet kept 1.80');
+
+\echo '--- voided prop closes betting'
+set role authenticated;
+set request.jwt.claim.sub = 'a0000000-0000-0000-0000-000000000001';
+select public.void_prop(:'p4');
+set request.jwt.claim.sub = 'b0000000-0000-0000-0000-000000000002';
+select tests.throws(format($$select public.place_bet(%L, 10, 2.50)$$, :'p4_yes'), 'Betting is closed for this prop');
+
+\echo '--- prop betting and editing close at start'
+reset role;
+update public.games set starts_at = now() - interval '1 second' where id = :'g5';
+set role authenticated;
+select tests.throws(format($$select public.place_bet(%L, 10, 1.60)$$, :'p1_yes'), 'Betting is closed%');
+set request.jwt.claim.sub = 'a0000000-0000-0000-0000-000000000001';
+select tests.throws(format($$select public.update_prop(%L, 2, 2)$$, :'p1'), '%can no longer be edited%');
+select tests.throws(format($$select public.create_prop(%L, 'X', 'points', 5, 2, 2)$$, :'g5'), 'Props can only be added before the game starts');
+select tests.throws(format($$select public.settle_prop(%L, 5)$$, :'p3'), 'Game has not started yet');
+
+\echo '--- settle_game leaves props pending'
+select public.settle_game(:'g5', 3, 1);
+reset role;
+select tests.ok((select count(*) from public.bets b join public.outcomes o on o.id = b.outcome_id
+                 where o.prop_id is not null and b.game_id = :'g5' and b.status = 'pending') = 4, 'prop bets still pending after settle_game');
+select tests.ok((select status from public.bets where outcome_id = :'g5_home') = 'won', 'winner-market bet settled');
+
+\echo '--- settle_prop / void_prop'
+set role authenticated;
+set request.jwt.claim.sub = 'a0000000-0000-0000-0000-000000000001';
+select tests.throws(format($$select public.settle_prop(%L, -1)$$, :'p1'), '%0 or more%');
+select tests.ok(public.settle_prop(:'p1', 10) ->> 'result' = 'yes', 'exactly the threshold (10) -> Yes');
+select tests.throws(format($$select public.settle_prop(%L, 3)$$, :'p1'), 'Prop has already been settled');
+select tests.throws(format($$select public.void_prop(%L)$$, :'p1'), 'Prop has already been settled');
+select public.void_prop(:'p2');
+select tests.throws(format($$select public.void_prop(%L)$$, :'p2'), 'Prop has already been void');
+select tests.throws(format($$select public.settle_prop(%L, 9)$$, :'p2'), 'Prop has already been void');
+\echo '--- void_game refunds props too'
+select public.void_game(:'g6');
+reset role;
+select tests.ok((select status from public.props where id = :'p3') = 'void', 'void_game voids open props');
+select tests.ok((select status from public.bets where outcome_id = :'p3_yes') = 'refunded', 'prop bet refunded on void_game');
+select tests.ok((select status from public.bets where outcome_id = :'p1_yes' and user_id = :'bob') = 'won', 'p1 yes won');
+select tests.ok((select bool_and(status = 'lost') from public.bets where outcome_id = :'p1_no'), 'p1 no lost');
+select tests.ok((select status from public.bets where outcome_id = :'p2_yes') = 'refunded', 'p2 refunded');
+-- bob: -350 staked on g5, +150 (g5 home) +180 (p1 yes) +100 (p2 refund); g6 net 0
+select tests.ok((select balance from public.profiles where id = :'bob') = :bob_start + 80, 'bob prop balance math');
 
 \echo '--- ledger invariant: every balance equals the sum of its transactions'
 select tests.ok(not exists (

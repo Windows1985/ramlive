@@ -47,7 +47,13 @@ expectBlocked('user: rpc settle_game', await user.rpc('settle_game', { p_game_id
 expectBlocked('user: rpc void_game', await user.rpc('void_game', { p_game_id: crypto.randomUUID() }));
 expectBlocked('user: rpc update_game', await user.rpc('update_game', { p_game_id: crypto.randomUUID(), p_starts_at: new Date().toISOString(), p_home_odds: 2, p_away_odds: 2 }));
 expectBlocked('user: rpc admin_list_users', await user.rpc('admin_list_users'));
-expectBlocked('user: rpc _refund_game_bets', await user.rpc('_refund_game_bets', { p_game_id: crypto.randomUUID() }));
+expectBlocked('user: rpc _refund_bets', await user.rpc('_refund_bets', { p_game_id: crypto.randomUUID(), p_prop_id: null, p_all: true }));
+expectBlocked('user: rpc create_prop', await user.rpc('create_prop', { p_game_id: crypto.randomUUID(), p_player: 'x', p_stat: 'points', p_threshold: 1, p_yes_odds: 2, p_no_odds: 2 }));
+expectBlocked('user: rpc update_prop', await user.rpc('update_prop', { p_prop_id: crypto.randomUUID(), p_yes_odds: 9, p_no_odds: 9 }));
+expectBlocked('user: rpc settle_prop', await user.rpc('settle_prop', { p_prop_id: crypto.randomUUID(), p_value: 99 }));
+expectBlocked('user: rpc void_prop', await user.rpc('void_prop', { p_prop_id: crypto.randomUUID() }));
+expectBlocked('user: insert prop', await user.from('props').insert({ game_id: crypto.randomUUID(), player: 'x', stat: 'y', threshold: 1 }));
+expectBlocked('user: update props', await user.from('props').update({ status: 'void' }).neq('stat', 'zzz').select());
 
 const profiles = await user.from('profiles').select('id');
 expectOk('user: sees only own profile', profiles.data?.length === 1 && profiles.data[0].id === uid);

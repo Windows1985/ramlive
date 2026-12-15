@@ -420,3 +420,26 @@ input:focus, select:focus { border-color: var(--accent); outline: none; }
     padding: 20px;
   }
 }
+
+/* ---------- Player props ---------- */
+.props { border-top: 1px solid var(--border); padding-top: 4px; }
+.props-toggle {
+  width: 100%; min-height: var(--tap);
+  display: flex; justify-content: space-between; align-items: center;
+  background: none; border: 0; padding: 0;
+  color: var(--muted); font-size: 0.9rem; font-weight: 600; cursor: pointer;
+}
+.props-toggle:hover, .props-toggle[aria-expanded='true'] { color: var(--text); }
+.props-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.chevron { font-size: 1.2rem; width: 1.2em; text-align: center; }
+.prop-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 14px; }
+.prop { display: flex; flex-direction: column; gap: 8px; }
+.prop + .prop { border-top: 1px solid var(--border); padding-top: 14px; }
+.prop-label { font-weight: 600; font-size: 0.95rem; overflow-wrap: anywhere; }
+.prop-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.slip-prop { font-size: 0.95rem; overflow-wrap: anywhere; }
+.admin-props { border-top: 1px solid var(--border); padding-top: 12px; display: flex; flex-direction: column; gap: 12px; }
+.admin-props-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.admin-props-title { font-size: 1rem; margin: 0; }
+.prop-form { background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; }
+.prop-preview { font-size: 0.9rem; overflow-wrap: anywhere; }

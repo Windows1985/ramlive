@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { supabase } from '../supabase';
-import type { Game, Selection } from '../types';
-import { chanceFromOdds, errorMessage, formatOdds, formatTime, outcomeLabel, sortOutcomes } from '../util';
+import { GAME_SELECT, normalizeGames, withOdds } from '../api';
+import type { Game, Outcome, Prop, Selection } from '../types';
+import { chanceFromOdds, errorMessage, formatOdds, formatTime, outcomeLabel, propLabel, sortOutcomes } from '../util';
 import BetSlip from '../components/BetSlip';
 import { Empty, ErrorState, Loading } from '../components/States';
 
@@ -11,17 +12,18 @@ export default function Games() {
   const [sport, setSport] = useState('');
   const [league, setLeague] = useState('');
   const [selection, setSelection] = useState<Selection | null>(null);
+  const [openProps, setOpenProps] = useState<Set<string>>(new Set());
 
   const load = useCallback(async () => {
     setError(null);
     const { data, error } = await supabase
       .from('games')
-      .select('id, sport, league, home_team, away_team, starts_at, status, home_score, away_score, outcomes(id, game_id, kind, odds)')
+      .select(GAME_SELECT)
       .eq('status', 'scheduled')
       .gt('starts_at', new Date().toISOString())
       .order('starts_at');
     if (error) setError(errorMessage(error));
-    else setGames(data as Game[]);
+    else setGames(normalizeGames(data));
   }, []);
 
   useEffect(() => {
@@ -36,10 +38,30 @@ export default function Games() {
   const visible = (games ?? []).filter((g) => (!sport || g.sport === sport) && (!league || g.league === league));
 
   function onOddsChanged(outcomeId: string, odds: number) {
-    setGames((gs) =>
-      gs?.map((g) => ({ ...g, outcomes: g.outcomes.map((o) => (o.id === outcomeId ? { ...o, odds } : o)) })) ?? gs,
-    );
+    setGames((gs) => (gs ? withOdds(gs, outcomeId, odds) : gs));
     setSelection((s) => (s && s.outcome.id === outcomeId ? { ...s, outcome: { ...s.outcome, odds } } : s));
+  }
+
+  function toggleProps(id: string) {
+    setOpenProps((cur) => {
+      const next = new Set(cur);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function renderOutcome(g: Game, o: Outcome, prop?: Prop) {
+    const active = selection?.outcome.id === o.id;
+    return (
+      <button key={o.id} className={`outcome${active ? ' active' : ''}`} aria-pressed={active}
+        aria-label={`${prop ? `${outcomeLabel(g, o.kind)}, ${propLabel(prop)}` : outcomeLabel(g, o.kind)}, odds ${formatOdds(o.odds)}`}
+        onClick={() => setSelection({ game: g, outcome: o, prop })}>
+        <span className="outcome-label">{outcomeLabel(g, o.kind)}</span>
+        <span className="outcome-odds">{formatOdds(o.odds)}</span>
+        <span className="outcome-chance">{chanceFromOdds(o.odds)}% chance</span>
+      </button>
+    );
   }
 
   return (
@@ -74,32 +96,47 @@ export default function Games() {
         )}
 
         <ul className="list">
-          {visible.map((g) => (
-            <li key={g.id} className="card">
-              <div className="card-meta">
-                <span>{g.sport} · {g.league}</span>
-                <time dateTime={g.starts_at}>{formatTime(g.starts_at)}</time>
-              </div>
-              <p className="matchup">
-                <span>{g.home_team}</span>
-                <span className="vs">vs</span>
-                <span>{g.away_team}</span>
-              </p>
-              <div className={`outcomes outcomes-${g.outcomes.length}`}>
-                {sortOutcomes(g.outcomes).map((o) => {
-                  const active = selection?.outcome.id === o.id;
-                  return (
-                    <button key={o.id} className={`outcome${active ? ' active' : ''}`} aria-pressed={active}
-                      onClick={() => setSelection({ game: g, outcome: o })}>
-                      <span className="outcome-label">{outcomeLabel(g, o.kind)}</span>
-                      <span className="outcome-odds">{formatOdds(o.odds)}</span>
-                      <span className="outcome-chance">{chanceFromOdds(o.odds)}% chance</span>
+          {visible.map((g) => {
+            const props = g.props.filter((p) => p.status === 'open');
+            const expanded = openProps.has(g.id);
+            return (
+              <li key={g.id} className="card">
+                <div className="card-meta">
+                  <span>{g.sport} · {g.league}</span>
+                  <time dateTime={g.starts_at}>{formatTime(g.starts_at)}</time>
+                </div>
+                <p className="matchup">
+                  <span>{g.home_team}</span>
+                  <span className="vs">vs</span>
+                  <span>{g.away_team}</span>
+                </p>
+                <div className={`outcomes outcomes-${g.outcomes.length}`}>
+                  {sortOutcomes(g.outcomes).map((o) => renderOutcome(g, o))}
+                </div>
+
+                {props.length > 0 && (
+                  <div className="props">
+                    <button className="props-toggle" aria-expanded={expanded} onClick={() => toggleProps(g.id)}>
+                      <span>Player props · {props.length}</span>
+                      <span aria-hidden="true" className="chevron">{expanded ? '−' : '+'}</span>
                     </button>
-                  );
-                })}
-              </div>
-            </li>
-          ))}
+                    {expanded && (
+                      <ul className="prop-list">
+                        {props.map((p) => (
+                          <li key={p.id} className="prop">
+                            <p className="prop-label">{propLabel(p)}</p>
+                            <div className="outcomes outcomes-2">
+                              {sortOutcomes(p.outcomes).map((o) => renderOutcome(g, o, p))}
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                )}
+              </li>
+            );
+          })}
         </ul>
       </section>
 

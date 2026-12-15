@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { supabase } from '../supabase';
 import { useAuth } from '../auth';
 import type { Selection } from '../types';
-import { chanceFromOdds, errorMessage, formatCoins, formatOdds, formatTime, outcomeLabel, payout } from '../util';
+import { chanceFromOdds, errorMessage, formatCoins, formatOdds, formatTime, outcomeLabel, payout, propLabel } from '../util';
 
 interface Props {
   selection: Selection | null;
@@ -71,7 +71,9 @@ export default function BetSlip({ selection, onClose, onOddsChanged, onStale }: 
     const result = data as { balance: number; odds: number; potential_payout: number };
     setBalance(result.balance);
     setPlaced({
-      label: outcomeLabel(selection.game, selection.outcome.kind),
+      label: selection.prop
+        ? `${outcomeLabel(selection.game, selection.outcome.kind)} · ${propLabel(selection.prop)}`
+        : outcomeLabel(selection.game, selection.outcome.kind),
       stake,
       odds: result.odds,
       payout: result.potential_payout,
@@ -112,6 +114,7 @@ export default function BetSlip({ selection, onClose, onOddsChanged, onStale }: 
           <form className="slip-body" onSubmit={submit}>
             <div>
               <p className="slip-pick">{outcomeLabel(selection.game, selection.outcome.kind)}</p>
+              {selection.prop && <p className="slip-prop">{propLabel(selection.prop)}</p>}
               <p className="muted small">
                 {selection.game.home_team} vs {selection.game.away_team} · {formatTime(selection.game.starts_at)}
               </p>

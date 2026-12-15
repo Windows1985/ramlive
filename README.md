@@ -23,7 +23,7 @@ A simple sports prediction game played with **free, worthless coins**. You can't
 - Every balance change writes a row to `transactions`, and `balance >= 0` is a CHECK constraint.
 
 ```
-supabase/migrations/   schema, RLS and grants, functions (apply in filename order)
+supabase/migrations/   schema, RLS and grants, functions, player props (apply in filename order)
 supabase/tests/        local Postgres test suite (security + concurrency)
 scripts/               live API attack test (non-admin, publishable key only)
 src/                   React app
@@ -31,7 +31,7 @@ src/                   React app
 
 ## 1. Supabase setup
 
-The project **ramlive** (`bvzowtuuinpyucigcmdn`, eu-west-1) has already been created, and all three migrations are applied.
+The project **ramlive** (`bvzowtuuinpyucigcmdn`, eu-west-1) has already been created, and all migrations are applied.
 
 To set up a fresh project instead:
 
@@ -97,6 +97,23 @@ When adding or editing a game you can enter odds two ways:
 - **Odds**: type exact decimal odds, for example copied from a sportsbook. Each outcome's implied chance and the overall total are shown as you type. The edit form opens in this mode, so saving without changes keeps the odds exactly as they were.
 
 Players see each team's chance next to its odds. The bet slip shows what they get back and the profit.
+
+## Player props (admin)
+
+Each game can have player props in the form **"Player: N+ stat"** (for example "J. Smith: 10+ rebounds") with **Yes / No** outcomes. Yes wins when the player's final stat is N or more. The number is a whole number, so a prop can't tie.
+
+- **Add:** on a game card in Admin, under *Player props*, click **Add prop** (only before the game starts). Enter the player, the stat (free text, with suggestions) and the number, then set the chances with the same Win % / Odds editor.
+- **Edit odds:** before the game starts. Existing bets keep their odds.
+- **Settle:** after the game starts, click **Enter stat** and type the player's final number. Settling the game's score doesn't settle its props: a game stays under *Needs result* until every prop is settled or voided.
+- **Void a prop:** refunds every bet on that prop. Voiding the whole game refunds its props too.
+
+The database enforces the same rules as for the winner market:
+
+- `create_prop`, `update_prop`, `settle_prop` and `void_prop` all check the `admins` table.
+- Betting closes at the start time, by the database clock.
+- Bets with stale odds are rejected.
+- Rows are locked while bets are placed.
+- Each prop can be settled or voided only once.
 
 ## 5. Make your account the first admin
 

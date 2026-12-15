@@ -52,6 +52,25 @@ CREDITS=$($PSQL -c "select count(*) from public.transactions t join public.bets 
 echo "balance=$BAL credits=$CREDITS"
 [ "$CREDITS" = 1 ] && { [ "$BAL" = 2000 ] || [ "$BAL" = 3000 ]; } || fail "void/settle race"
 
+echo "--- five simultaneous settle_prop calls"
+G7=$($PSQL -c "begin; set local role authenticated; set local request.jwt.claim.sub = '$ALICE';
+  select public.create_game('Basketball','NBA','Elks','Foxes', now() + interval '1 hour', 1.80, 2.00); commit;" | grep -E '^[0-9a-f-]{36}$')
+P7=$($PSQL -c "begin; set local role authenticated; set local request.jwt.claim.sub = '$ALICE';
+  select public.create_prop('$G7', 'A. Ray', 'rebounds', 8, 2.00, 1.80); commit;" | grep -E '^[0-9a-f-]{36}$')
+Y7=$($PSQL -c "select id from public.outcomes where prop_id = '$P7' and kind = 'yes'")
+$PSQL -c "begin; set local role authenticated; set local request.jwt.claim.sub = '$DAVE'; select public.place_bet('$Y7', 300, 2.00); commit;" >/dev/null
+BEFORE=$($PSQL -c "select balance from public.profiles where id = '$DAVE'")
+$PSQL -c "update public.games set starts_at = now() - interval '1 second' where id = '$G7'"
+for i in 1 2 3 4 5; do
+  ( $PSQL -c "begin; set local role authenticated; set local request.jwt.claim.sub = '$ALICE';
+      select public.settle_prop('$P7', 9); select pg_sleep(0.3); commit;" >"$TMP/p$i.out" 2>&1 && echo ok >"$TMP/p$i.res" || echo err >"$TMP/p$i.res" ) &
+done
+wait
+OK=$(cat "$TMP"/p*.res | grep -c ok)
+AFTER=$($PSQL -c "select balance from public.profiles where id = '$DAVE'")
+echo "succeeded=$OK balance $BEFORE -> $AFTER"
+[ "$OK" = 1 ] && [ "$AFTER" = $((BEFORE + 600)) ] || fail "double prop settlement"
+
 LEDGER=$($PSQL -c "select count(*) from public.profiles p where p.balance <> (select coalesce(sum(amount),0) from public.transactions t where t.user_id = p.id)")
 [ "$LEDGER" = 0 ] || fail "ledger mismatch"
 rm -rf "$TMP"

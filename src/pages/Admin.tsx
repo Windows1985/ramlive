@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { supabase } from '../supabase';
 import { useAuth } from '../auth';
-import type { Game } from '../types';
+import type { Game, Prop } from '../types';
+import { GAME_SELECT, normalizeGames } from '../api';
 import {
-  chanceFromOdds, errorMessage, formatCoins, formatOdds, formatTime, fromLocalInput, outcomeLabel, sortOutcomes, toLocalInput,
+  chanceFromOdds, errorMessage, formatCoins, formatOdds, formatTime, fromLocalInput, outcomeLabel, propLabel, sortOutcomes, toLocalInput,
 } from '../util';
 import ConfirmDialog from '../components/ConfirmDialog';
 import OddsEditor, { readOdds, useOddsEditor } from '../components/OddsEditor';
@@ -41,7 +42,10 @@ export default function Admin() {
 type GameFilter = 'upcoming' | 'awaiting' | 'finished';
 
 function gameState(g: Game): GameFilter {
-  if (g.status !== 'scheduled') return 'finished';
+  const openProps = g.props.some((p) => p.status === 'open');
+  if (g.status === 'void') return 'finished';
+  // A settled game still needs attention while any of its props is unsettled.
+  if (g.status === 'settled') return openProps ? 'awaiting' : 'finished';
   return new Date(g.starts_at) > new Date() ? 'upcoming' : 'awaiting';
 }
 
@@ -55,10 +59,10 @@ function GamesAdmin() {
     setError(null);
     const { data, error } = await supabase
       .from('games')
-      .select('id, sport, league, home_team, away_team, starts_at, status, home_score, away_score, outcomes(id, game_id, kind, odds)')
+      .select(GAME_SELECT)
       .order('starts_at', { ascending: true });
     if (error) setError(errorMessage(error));
-    else setGames(data as Game[]);
+    else setGames(normalizeGames(data));
   }, []);
 
   useEffect(() => {
@@ -239,6 +243,7 @@ function AdminGameCard({ game: g, onChanged }: { game: Game; onChanged: () => vo
           }}>
           <p>{g.home_team} {h}–{a} {g.away_team}</p>
           <p className="muted">{resultText} This can't be undone.</p>
+          {g.props.some((p) => p.status === 'open') && <p className="muted">Player props are settled separately.</p>}
         </ConfirmDialog>
       )}
 
@@ -250,10 +255,221 @@ function AdminGameCard({ game: g, onChanged }: { game: Game; onChanged: () => vo
             onChanged();
           }}>
           <p>{g.home_team} vs {g.away_team}</p>
-          <p className="muted">All bets on this game will be refunded. This can't be undone.</p>
+          <p className="muted">
+            All bets on this game{g.props.length ? ', including player props,' : ''} will be refunded. This can't be undone.
+          </p>
+        </ConfirmDialog>
+      )}
+
+      <PropsAdmin game={g} onChanged={onChanged} />
+    </li>
+  );
+}
+
+/* ------------------------------------------------------------ Player props */
+
+const STAT_SUGGESTIONS = ['points', 'rebounds', 'assists', 'blocks', 'steals', '3-pointers made', 'goals', 'strikeouts'];
+
+function hasStarted(g: Game) {
+  return new Date(g.starts_at) <= new Date();
+}
+
+function PropsAdmin({ game: g, onChanged }: { game: Game; onChanged: () => void }) {
+  const canAdd = g.status === 'scheduled' && !hasStarted(g);
+  const [adding, setAdding] = useState(false);
+  if (!g.props.length && !canAdd) return null;
+
+  return (
+    <section className="admin-props" aria-label="Player props">
+      <div className="admin-props-head">
+        <h3 className="admin-props-title">Player props</h3>
+        {canAdd && !adding && <button className="btn btn-secondary btn-small" onClick={() => setAdding(true)}>Add prop</button>}
+      </div>
+      {adding && <PropForm game={g} onDone={() => { setAdding(false); onChanged(); }} onCancel={() => setAdding(false)} />}
+      {!g.props.length && !adding && <p className="muted small">No props yet.</p>}
+      {g.props.length > 0 && (
+        <ul className="prop-list">
+          {g.props.map((p) => <AdminPropRow key={p.id} prop={p} game={g} onChanged={onChanged} />)}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function PropForm({ game: g, onDone, onCancel }: { game: Game; onDone: () => void; onCancel: () => void }) {
+  const [player, setPlayer] = useState('');
+  const [stat, setStat] = useState('');
+  const [threshold, setThreshold] = useState('');
+  const oddsState = useOddsEditor();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const n = /^\d+$/.test(threshold) ? Number(threshold) : NaN;
+  const listId = `stats-${g.id}`;
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (!player.trim() || !stat.trim()) return setError('Enter the player and the stat.');
+    if (!(n >= 1)) return setError('The number must be a whole number of 1 or more.');
+    const { odds, error: oddsError } = readOdds(oddsState, false);
+    if (!odds) return setError(oddsError);
+    setBusy(true);
+    setError(null);
+    const { error } = await supabase.rpc('create_prop', {
+      p_game_id: g.id, p_player: player.trim(), p_stat: stat.trim(), p_threshold: n,
+      p_yes_odds: odds.home, p_no_odds: odds.away,
+    });
+    setBusy(false);
+    if (error) setError(errorMessage(error));
+    else onDone();
+  }
+
+  return (
+    <form className="form prop-form" onSubmit={submit}>
+      <label className="field"><span>Player</span>
+        <input required maxLength={80} value={player} onChange={(e) => setPlayer(e.target.value)} placeholder="J. Smith" />
+      </label>
+      <div className="grid-2">
+        <label className="field"><span>Stat</span>
+          <input required maxLength={40} list={listId} value={stat} onChange={(e) => setStat(e.target.value)} placeholder="rebounds" />
+          <datalist id={listId}>{STAT_SUGGESTIONS.map((s) => <option key={s} value={s} />)}</datalist>
+        </label>
+        <label className="field"><span>At least</span>
+          <input inputMode="numeric" required value={threshold} placeholder="10"
+            onChange={(e) => setThreshold(e.target.value.replace(/\D/g, '').slice(0, 4))} />
+        </label>
+      </div>
+      <p className="prop-preview">
+        {player.trim() && stat.trim() && n >= 1
+          ? <>Bet: <strong>{propLabel({ player: player.trim(), stat: stat.trim(), threshold: n })}</strong>? Yes or No.</>
+          : <span className="muted">Example: J. Smith: 10+ rebounds. Yes wins if he gets 10 or more.</span>}
+      </p>
+      <OddsEditor state={oddsState} hasDraw={false} homeLabel="Yes" awayLabel="No" />
+      {error && <p className="error-text" role="alert">{error}</p>}
+      <div className="actions">
+        <button type="button" className="btn btn-secondary" onClick={onCancel} disabled={busy}>Cancel</button>
+        <button className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Add prop'}</button>
+      </div>
+    </form>
+  );
+}
+
+function AdminPropRow({ prop: p, game: g, onChanged }: { prop: Prop; game: Game; onChanged: () => void }) {
+  const started = hasStarted(g);
+  const [mode, setMode] = useState<'view' | 'edit' | 'settle'>('view');
+  const [dialog, setDialog] = useState<'settle' | 'void' | null>(null);
+  const [value, setValue] = useState('');
+  const [valueError, setValueError] = useState<string | null>(null);
+  const n = Number(value);
+  const open = p.status === 'open';
+  const badge = !open ? p.status : started ? 'needs result' : 'open';
+  const badgeClass = !open ? p.status : started ? 'awaiting' : 'upcoming';
+
+  function startSettle(e: FormEvent) {
+    e.preventDefault();
+    if (!/^\d+$/.test(value)) return setValueError('Enter the final stat as a whole number.');
+    setValueError(null);
+    setDialog('settle');
+  }
+
+  return (
+    <li className="prop">
+      <div className="prop-head">
+        <p className="prop-label">{propLabel(p)}</p>
+        <span className={`badge badge-${badgeClass}`}>{badge}</span>
+      </div>
+      <p className="odds-line">
+        {sortOutcomes(p.outcomes).map((o) => (
+          <span key={o.id}>{outcomeLabel(g, o.kind)} <strong>{formatOdds(o.odds)}</strong> <span className="muted">({chanceFromOdds(o.odds)}%)</span></span>
+        ))}
+      </p>
+      {p.status === 'settled' && p.result_value !== null && (
+        <p className="muted small">
+          Final: {p.result_value} {p.stat}, so {p.result_value >= p.threshold ? 'Yes' : 'No'} won.
+        </p>
+      )}
+
+      {mode === 'view' && open && g.status !== 'void' && (
+        <div className="actions">
+          {!started && <button className="btn btn-secondary" onClick={() => setMode('edit')}>Edit odds</button>}
+          {started && <button className="btn btn-primary" onClick={() => setMode('settle')}>Enter stat</button>}
+          <button className="btn btn-danger-ghost" onClick={() => setDialog('void')}>Void prop</button>
+        </div>
+      )}
+
+      {mode === 'edit' && <EditPropOdds prop={p} onDone={() => { setMode('view'); onChanged(); }} onCancel={() => setMode('view')} />}
+
+      {mode === 'settle' && (
+        <form className="form" onSubmit={startSettle}>
+          <label className="field"><span>{p.player}'s final {p.stat}</span>
+            <input inputMode="numeric" required value={value} onChange={(e) => setValue(e.target.value.replace(/\D/g, '').slice(0, 4))} />
+          </label>
+          {valueError && <p className="error-text" role="alert">{valueError}</p>}
+          <div className="actions">
+            <button type="button" className="btn btn-secondary" onClick={() => setMode('view')}>Cancel</button>
+            <button className="btn btn-primary">Settle prop</button>
+          </div>
+        </form>
+      )}
+
+      {dialog === 'settle' && (
+        <ConfirmDialog title="Settle prop?" confirmLabel="Settle prop" onClose={() => setDialog(null)}
+          onConfirm={async () => {
+            const { error } = await supabase.rpc('settle_prop', { p_prop_id: p.id, p_value: n });
+            if (error) throw error;
+            setMode('view');
+            onChanged();
+          }}>
+          <p>{p.player}: {n} {p.stat}</p>
+          <p className="muted">
+            Needed {p.threshold}+, so <strong>{n >= p.threshold ? 'Yes' : 'No'}</strong> wins. This can't be undone.
+          </p>
+        </ConfirmDialog>
+      )}
+
+      {dialog === 'void' && (
+        <ConfirmDialog title="Void prop?" confirmLabel="Void and refund" danger onClose={() => setDialog(null)}
+          onConfirm={async () => {
+            const { error } = await supabase.rpc('void_prop', { p_prop_id: p.id });
+            if (error) throw error;
+            onChanged();
+          }}>
+          <p>{propLabel(p)}</p>
+          <p className="muted">All bets on this prop will be refunded. This can't be undone.</p>
         </ConfirmDialog>
       )}
     </li>
+  );
+}
+
+function EditPropOdds({ prop: p, onDone, onCancel }: { prop: Prop; onDone: () => void; onCancel: () => void }) {
+  const yes = p.outcomes.find((o) => o.kind === 'yes')?.odds ?? 2;
+  const no = p.outcomes.find((o) => o.kind === 'no')?.odds ?? 2;
+  const oddsState = useOddsEditor({ home: yes, away: no });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    const { odds, error: oddsError } = readOdds(oddsState, false);
+    if (!odds) return setError(oddsError);
+    setBusy(true);
+    setError(null);
+    const { error } = await supabase.rpc('update_prop', { p_prop_id: p.id, p_yes_odds: odds.home, p_no_odds: odds.away });
+    setBusy(false);
+    if (error) setError(errorMessage(error));
+    else onDone();
+  }
+
+  return (
+    <form className="form" onSubmit={submit}>
+      <OddsEditor state={oddsState} hasDraw={false} homeLabel="Yes" awayLabel="No" />
+      <p className="muted small">Existing bets keep the odds they were placed at.</p>
+      {error && <p className="error-text" role="alert">{error}</p>}
+      <div className="actions">
+        <button type="button" className="btn btn-secondary" onClick={onCancel} disabled={busy}>Cancel</button>
+        <button className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save odds'}</button>
+      </div>
+    </form>
   );
 }
 
