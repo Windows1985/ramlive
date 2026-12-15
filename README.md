@@ -1,0 +1,143 @@
+# RamLive
+
+A simple sports prediction game played with **free, worthless coins**. You can't buy coins, cash them out or win prizes.
+
+- **Frontend:** Vite + React + TypeScript, HashRouter, deployed to GitHub Pages
+- **Backend:** Supabase only (email/password auth plus Postgres with RLS)
+- **Live URL:** https://windows1985.github.io/ramlive/
+
+## How it works
+
+- New users get 1,000 coins. A trigger on `auth.users` creates the profile and logs the transaction.
+- The browser is treated as untrusted:
+  - It can only **read** data, and RLS limits it to the user's own profile, bets and transactions.
+  - Every write goes through a `SECURITY DEFINER` Postgres function: `place_bet`, `create_game`, `update_game`, `settle_game`, `void_game`, `adjust_balance`.
+  - Each function sets `search_path = ''`. Execute is revoked from `public` and `anon` and granted to `authenticated` only. Every admin function checks the `admins` table itself.
+- `place_bet` takes the user from `auth.uid()` and the real odds from the database:
+  - It rejects the bet with `ODDS_CHANGED` (new odds in the error details) if the odds the user saw are stale.
+  - It closes betting at `starts_at` using the database clock.
+  - It locks the game row (shared) and the profile row (exclusive) to prevent double-spending.
+  - It stores the odds on the bet.
+- `settle_game` and `void_game` take a row lock on the game and require `status = 'scheduled'`. If two calls arrive at once, one succeeds and the other gets "already settled".
+- A tie with no Draw outcome refunds every bet. Payouts are `floor(stake × odds)`.
+- Every balance change writes a row to `transactions`, and `balance >= 0` is a CHECK constraint.
+
+```
+supabase/migrations/   schema, RLS and grants, functions (apply in filename order)
+supabase/tests/        local Postgres test suite (security + concurrency)
+scripts/               live API attack test (non-admin, publishable key only)
+src/                   React app
+```
+
+## 1. Supabase setup
+
+The project **ramlive** (`bvzowtuuinpyucigcmdn`, eu-west-1) has already been created, and all three migrations are applied.
+
+To set up a fresh project instead:
+
+1. Create a project at https://supabase.com/dashboard.
+2. Open **SQL Editor** and run each file in `supabase/migrations/` in filename order. Alternatively, with the Supabase CLI: `supabase link --project-ref <ref>` then `supabase db push`.
+3. Put the new project's URL and publishable key in `.env.production` (see section 3).
+
+### Auth settings (Dashboard > Authentication)
+
+- **Sign In / Providers > Email:** enabled. "Confirm email" is on by default.
+- **Emails (SMTP):** Supabase's built-in email service only sends to addresses in your Supabase organization's team, and at a very low hourly rate. To let other people sign up, either:
+  - set up **custom SMTP** (Authentication > Emails > SMTP settings), or
+  - turn **off** "Confirm email". Accounts then work immediately, but email addresses aren't verified.
+
+## 2. Auth redirect URLs
+
+The confirmation link redirects back to the app with `?code=…` (PKCE flow), which doesn't clash with HashRouter's `#/` routes.
+
+Go to **Authentication > URL Configuration** and set:
+
+| Setting | Value |
+| --- | --- |
+| Site URL | `https://windows1985.github.io/ramlive/` |
+| Redirect URLs | `https://windows1985.github.io/ramlive/`<br>`http://localhost:5173/ramlive/` (local dev) |
+
+If someone opens the link in a different browser from the one they signed up in, their email is still confirmed. The app then asks them to log in.
+
+## 3. Environment variables
+
+| Variable | Value |
+| --- | --- |
+| `VITE_SUPABASE_URL` | `https://bvzowtuuinpyucigcmdn.supabase.co` |
+| `VITE_SUPABASE_PUBLISHABLE_KEY` | `sb_publishable_…` (Dashboard > Project Settings > API Keys) |
+
+Both values are public by design: they ship to every browser, and RLS plus the functions do the protecting. That's why they're committed in `.env.production`, which the GitHub Actions build uses.
+
+**Never** put the secret / `service_role` key in a `VITE_` variable, `.env.production` or anywhere in this repo. The app never needs it.
+
+For local development:
+
+```bash
+cp .env.production .env.local
+npm install
+npm run dev        # http://localhost:5173/ramlive/
+```
+
+## 4. GitHub Pages deployment
+
+`.github/workflows/deploy.yml` builds and deploys on every push to `main`.
+
+One-time setup:
+
+1. Go to **GitHub > repo Settings > Pages > Build and deployment > Source** and choose **GitHub Actions**.
+2. Push to `main`, or re-run the workflow from the **Actions** tab.
+
+The Vite `base` is `/ramlive/` (see `vite.config.ts`). If you rename the repo, change it there and update the URLs in section 2.
+
+## 5. Make your account the first admin
+
+Sign up in the app first. Then, in **Supabase > SQL Editor** (which runs as the database owner, so it bypasses RLS), run:
+
+```sql
+insert into public.admins (user_id)
+select id from auth.users where email = 'you@example.com';
+
+-- check
+select p.username, u.email from public.admins a
+join public.profiles p on p.id = a.user_id
+join auth.users u on u.id = a.user_id;
+```
+
+Log out and back in, or reload the page, and the **Admin** tab appears. Further admins are added the same way. There's deliberately no client-side way to grant admin.
+
+## Testing
+
+**Database tests (local Postgres; Supabase's `auth` schema and roles are stubbed):**
+
+```bash
+npm run test:db     # needs psql/createdb as a Postgres superuser
+```
+
+These cover:
+
+- the signup trigger and duplicate usernames
+- anon access
+- direct table writes
+- non-admins calling every admin function
+- negative, zero and over-balance stakes
+- changed odds
+- bets after the start time
+- settlement and double settlement
+- ties with and without Draw
+- voids
+- balance adjustments
+- the ledger invariant
+
+The concurrency tests use real parallel sessions:
+
+- 10 simultaneous bets against a 1,000-coin balance
+- two simultaneous `settle_game` calls
+- `void_game` and `settle_game` racing each other
+
+**Live API attack test.** This runs against the real project with only the publishable key. Give it a **non-admin** account:
+
+```bash
+node scripts/live-attack-test.mjs user@example.com 'password'
+```
+
+If an open game exists, it also tries bad stakes, fake odds and 10 simultaneous bets.

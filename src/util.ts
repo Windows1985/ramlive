@@ -1,0 +1,56 @@
+import type { Game, OutcomeKind } from './types';
+
+const dateFmt = new Intl.DateTimeFormat(undefined, {
+  weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZoneName: 'short',
+});
+
+/** Formats a UTC timestamp in the viewer's own timezone. */
+export function formatTime(iso: string): string {
+  return dateFmt.format(new Date(iso));
+}
+
+export function formatCoins(n: number): string {
+  return n.toLocaleString();
+}
+
+export function formatOdds(n: number): string {
+  return Number(n).toFixed(2);
+}
+
+/** floor(stake × odds) using integer maths, matching the database exactly. */
+export function payout(stake: number, odds: number): number {
+  const cents = Math.round(Number(odds) * 100);
+  return Math.floor((stake * cents) / 100);
+}
+
+export function outcomeLabel(game: Pick<Game, 'home_team' | 'away_team'>, kind: OutcomeKind): string {
+  if (kind === 'home') return game.home_team;
+  if (kind === 'away') return game.away_team;
+  return 'Draw';
+}
+
+/** Value for <input type="datetime-local"> in local time. */
+export function toLocalInput(iso: string): string {
+  const d = new Date(iso);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+/** Local datetime-local value → UTC ISO string. */
+export function fromLocalInput(value: string): string {
+  return new Date(value).toISOString();
+}
+
+export function errorMessage(err: unknown): string {
+  if (err && typeof err === 'object' && 'message' in err) {
+    const msg = String((err as { message: unknown }).message);
+    if (msg === 'Failed to fetch' || msg.includes('NetworkError')) return 'Network error. Check your connection and try again.';
+    return msg;
+  }
+  return 'Something went wrong. Please try again.';
+}
+
+export function sortOutcomes<T extends { kind: OutcomeKind }>(outcomes: T[]): T[] {
+  const order: Record<OutcomeKind, number> = { home: 0, draw: 1, away: 2 };
+  return [...outcomes].sort((a, b) => order[a.kind] - order[b.kind]);
+}
