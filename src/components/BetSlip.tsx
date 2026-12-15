@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { supabase } from '../supabase';
 import { useAuth } from '../auth';
 import type { Selection } from '../types';
-import { chanceFromOdds, errorMessage, formatCoins, formatOdds, formatTime, outcomeLabel, payout, propLabel } from '../util';
+import { chanceFromOdds, errorMessage, formatCoins, formatTime, oddsX, outcomeLabel, payout, propLabel } from '../util';
 
 interface Props {
   selection: Selection | null;
@@ -60,7 +60,7 @@ export default function BetSlip({ selection, onClose, onOddsChanged, onStale }: 
       if (error.message === 'ODDS_CHANGED') {
         const newOdds = Number(error.details);
         onOddsChanged(selection.outcome.id, newOdds);
-        setNotice(`The odds changed from ${formatOdds(seenOdds)} to ${formatOdds(newOdds)}. Check your bet and confirm again.`);
+        setNotice(`The odds changed from ${oddsX(seenOdds)} to ${oddsX(newOdds)}. Check your bet and confirm again.`);
       } else {
         setError(errorMessage(error));
         if (error.message.startsWith('Betting is closed') || error.message === 'Selection not found') onStale();
@@ -102,7 +102,7 @@ export default function BetSlip({ selection, onClose, onOddsChanged, onStale }: 
             <dl className="kv">
               <dt>Pick</dt><dd>{placed.label}</dd>
               <dt>Stake</dt><dd>{formatCoins(placed.stake)}</dd>
-              <dt>Odds</dt><dd>{formatOdds(placed.odds)}</dd>
+              <dt>Odds</dt><dd>{oddsX(placed.odds)}</dd>
               <dt>Returns if it wins</dt><dd>{formatCoins(placed.payout)}</dd>
               <dt>Profit</dt><dd>+{formatCoins(placed.payout - placed.stake)}</dd>
             </dl>
@@ -122,7 +122,7 @@ export default function BetSlip({ selection, onClose, onOddsChanged, onStale }: 
             <div className="slip-odds">
               <span className="muted">Odds</span>
               <span className="odds-value">
-                {formatOdds(selection.outcome.odds)}
+                {oddsX(selection.outcome.odds)}
                 <span className="muted odds-chance"> · {chanceFromOdds(selection.outcome.odds)}% chance</span>
               </span>
             </div>

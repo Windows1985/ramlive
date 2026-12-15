@@ -4,7 +4,7 @@ import { useAuth } from '../auth';
 import type { Game, Prop } from '../types';
 import { GAME_SELECT, normalizeGames } from '../api';
 import {
-  chanceFromOdds, errorMessage, formatCoins, formatOdds, formatTime, fromLocalInput, outcomeLabel, propLabel, sortOutcomes, toLocalInput,
+  chanceFromOdds, errorMessage, formatCoins, formatTime, fromLocalInput, oddsX, outcomeLabel, propLabel, sortOutcomes, toLocalInput,
 } from '../util';
 import ConfirmDialog from '../components/ConfirmDialog';
 import OddsEditor, { readOdds, useOddsEditor } from '../components/OddsEditor';
@@ -201,7 +201,7 @@ function AdminGameCard({ game: g, onChanged }: { game: Game; onChanged: () => vo
       <p className="muted small">{formatTime(g.starts_at)}</p>
       <p className="odds-line">
         {sortOutcomes(g.outcomes).map((o) => (
-          <span key={o.id}>{outcomeLabel(g, o.kind)} <strong>{formatOdds(o.odds)}</strong> <span className="muted">({chanceFromOdds(o.odds)}%)</span></span>
+          <span key={o.id}>{outcomeLabel(g, o.kind)} <strong>{oddsX(o.odds)}</strong> <span className="muted">({chanceFromOdds(o.odds)}%)</span></span>
         ))}
       </p>
 
@@ -379,7 +379,7 @@ function AdminPropRow({ prop: p, game: g, onChanged }: { prop: Prop; game: Game;
       </div>
       <p className="odds-line">
         {sortOutcomes(p.outcomes).map((o) => (
-          <span key={o.id}>{outcomeLabel(g, o.kind)} <strong>{formatOdds(o.odds)}</strong> <span className="muted">({chanceFromOdds(o.odds)}%)</span></span>
+          <span key={o.id}>{outcomeLabel(g, o.kind)} <strong>{oddsX(o.odds)}</strong> <span className="muted">({chanceFromOdds(o.odds)}%)</span></span>
         ))}
       </p>
       {p.status === 'settled' && p.result_value !== null && (

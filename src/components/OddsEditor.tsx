@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { chanceFromOdds, formatOdds, oddsFromChance } from '../util';
+import { chanceFromOdds, formatOdds, oddsFromChance, oddsX } from '../util';
 
 export type OddsMode = 'chance' | 'odds';
 type Key = 'home' | 'draw' | 'away';
@@ -157,12 +157,15 @@ export default function OddsEditor({ state, hasDraw, homeLabel, awayLabel }: Pro
                 </span>
               )
             ) : (
-              <input inputMode="decimal" aria-label={`${label} odds`} value={odds[key]} placeholder="2.00"
-                onChange={(e) => setOdds({ ...odds, [key]: e.target.value.replace(/[^0-9.]/g, '').slice(0, 7) })} />
+              <span className="input-suffix">
+                <input inputMode="decimal" aria-label={`${label} odds`} value={odds[key]} placeholder="2.00"
+                  onChange={(e) => setOdds({ ...odds, [key]: e.target.value.replace(/[^0-9.]/g, '').slice(0, 7) })} />
+                <span aria-hidden="true">x</span>
+              </span>
             )}
             <span className="odds-row-result">
               {mode === 'chance'
-                ? computedOdds ? <>odds <strong>{formatOdds(computedOdds)}</strong></> : null
+                ? computedOdds ? <>pays <strong>{oddsX(computedOdds)}</strong></> : null
                 : pct !== undefined ? <><strong>{pct}%</strong> chance</> : null}
             </span>
           </div>
@@ -174,7 +177,7 @@ export default function OddsEditor({ state, hasDraw, homeLabel, awayLabel }: Pro
           ? `${awayLabel || 'Away'} gets the rest so the total is 100%. Lower chance = bigger payout.`
           : r.total !== null
             ? `Chances add up to ${Math.round(r.total)}%. ${Math.round(r.total) < 100 ? 'Under 100% means players are favoured.' : Math.round(r.total) > 100 ? 'Over 100% builds in a margin.' : ''}`
-            : 'Lower odds = more likely. 2.00 is a 50% chance.'}
+            : 'Lower odds = more likely. 2x is a 50% chance.'}
       </p>
     </fieldset>
   );

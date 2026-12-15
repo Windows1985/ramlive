@@ -13,8 +13,14 @@ export function formatCoins(n: number): string {
   return n.toLocaleString();
 }
 
+/** Plain odds for form inputs: 1.50 */
 export function formatOdds(n: number): string {
   return Number(n).toFixed(2);
+}
+
+/** Odds for display: 6.50 → "6.5x", 2.00 → "2x", 1.67 → "1.67x". */
+export function oddsX(n: number): string {
+  return Number(n).toFixed(2).replace(/\.?0+$/, '') + 'x';
 }
 
 /** floor(stake × odds) using integer maths, matching the database exactly. */

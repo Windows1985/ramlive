@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '../supabase';
 import type { Bet, BetStatus } from '../types';
-import { errorMessage, formatCoins, formatOdds, formatTime, outcomeLabel, propLabel } from '../util';
+import { errorMessage, formatCoins, formatTime, oddsX, outcomeLabel, propLabel } from '../util';
 import { Empty, ErrorState, Loading } from '../components/States';
 
 const TABS: { key: BetStatus; label: string }[] = [
@@ -78,7 +78,7 @@ export default function MyBets() {
               </p>
               <dl className="kv kv-row">
                 <div><dt>Stake</dt><dd>{formatCoins(b.stake)}</dd></div>
-                <div><dt>Odds</dt><dd>{formatOdds(b.odds)}</dd></div>
+                <div><dt>Odds</dt><dd>{oddsX(b.odds)}</dd></div>
                 <div>
                   <dt>{b.status === 'pending' ? 'Returns if won' : b.status === 'refunded' ? 'Refunded' : 'Paid out'}</dt>
                   <dd>
