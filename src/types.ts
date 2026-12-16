@@ -58,3 +58,25 @@ export interface Selection {
   outcome: Outcome;
   prop?: Prop;
 }
+
+/** A leg as read back for My Bets. */
+export interface ParlayLeg {
+  id: string;
+  odds: number;
+  status: BetStatus;
+  outcomes: Pick<Outcome, 'kind' | 'prop_id'> & {
+    games: Bet['games'];
+    props: Bet['outcomes']['props'];
+  };
+}
+
+export interface Parlay {
+  id: string;
+  stake: number;
+  odds: number;
+  potential_payout: number;
+  payout: number | null;
+  status: BetStatus;
+  created_at: string;
+  parlay_legs: ParlayLeg[];
+}

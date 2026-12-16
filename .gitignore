@@ -4,3 +4,4 @@ dist
 .env.*
 !.env.production
 *.local
+.e2e-tmp/

@@ -300,6 +300,148 @@ select tests.ok((select status from public.bets where outcome_id = :'p2_yes') = 
 -- bob: -350 staked on g5, +150 (g5 home) +180 (p1 yes) +100 (p2 refund); g6 net 0
 select tests.ok((select balance from public.profiles where id = :'bob') = :bob_start + 80, 'bob prop balance math');
 
+\echo '--- parlays: setup'
+\set erin e0000000-0000-0000-0000-000000000005
+reset role;
+insert into auth.users (id, email, raw_user_meta_data) values (:'erin', 'erin@example.com', '{"username":"erin"}');
+set role authenticated;
+set request.jwt.claim.sub = 'a0000000-0000-0000-0000-000000000001';
+select public.create_game('Soccer', 'PL', 'PA1', 'PA2', now() + interval '1 day', 2.00, 2.00, 3.00) as pa \gset
+select public.create_game('Soccer', 'PL', 'PB1', 'PB2', now() + interval '1 day', 1.50, 3.00) as pb \gset
+select public.create_game('Soccer', 'PL', 'PG1', 'PG2', now() + interval '1 day', 2.00, 2.00) as pg \gset
+select public.create_game('Soccer', 'PL', 'PK1', 'PK2', now() + interval '1 day', 2.00, 2.00) as pk \gset
+select public.create_game('Soccer', 'PL', 'PD1', 'PD2', now() + interval '1 day', 40.00, 1.02) as pd \gset
+select public.create_game('Soccer', 'PL', 'PE1', 'PE2', now() + interval '1 day', 40.00, 1.02) as pe \gset
+select public.create_game('Soccer', 'PL', 'PH1', 'PH2', now() + interval '1 day', 1.33, 3.00) as ph \gset
+select public.create_game('Soccer', 'PL', 'PI1', 'PI2', now() + interval '1 day', 1.33, 3.00) as pi \gset
+select public.create_game('Soccer', 'PL', 'PJ1', 'PJ2', now() + interval '1 day', 1.33, 3.00) as pj \gset
+select public.create_game('Soccer', 'PL', 'PF1', 'PF2', now() + interval '1 day', 2.00, 2.00) as pf \gset
+select public.create_prop(:'pa', 'Q. Ace', 'goals', 1, 2.50, 1.50) as pp1 \gset
+select public.create_prop(:'pg', 'Q. Bee', 'goals', 1, 2.00, 1.80) as pp2 \gset
+select public.create_prop(:'pk', 'Q. Cee', 'goals', 1, 2.00, 1.80) as pp3 \gset
+select public.create_prop(:'pf', 'Q. Dee', 'goals', 1, 2.00, 1.80) as pp4 \gset
+reset role;
+select id as pa_home from public.outcomes where game_id = :'pa' and prop_id is null and kind = 'home' \gset
+select id as pa_away from public.outcomes where game_id = :'pa' and prop_id is null and kind = 'away' \gset
+select id as pb_home from public.outcomes where game_id = :'pb' and prop_id is null and kind = 'home' \gset
+select id as pg_home from public.outcomes where game_id = :'pg' and prop_id is null and kind = 'home' \gset
+select id as pk_home from public.outcomes where game_id = :'pk' and prop_id is null and kind = 'home' \gset
+select id as pd_home from public.outcomes where game_id = :'pd' and prop_id is null and kind = 'home' \gset
+select id as pe_home from public.outcomes where game_id = :'pe' and prop_id is null and kind = 'home' \gset
+select id as ph_home from public.outcomes where game_id = :'ph' and prop_id is null and kind = 'home' \gset
+select id as pi_home from public.outcomes where game_id = :'pi' and prop_id is null and kind = 'home' \gset
+select id as pj_home from public.outcomes where game_id = :'pj' and prop_id is null and kind = 'home' \gset
+select id as pf_home from public.outcomes where game_id = :'pf' and prop_id is null and kind = 'home' \gset
+select id as pp1_yes from public.outcomes where prop_id = :'pp1' and kind = 'yes' \gset
+select id as pp1_no from public.outcomes where prop_id = :'pp1' and kind = 'no' \gset
+select id as pp2_yes from public.outcomes where prop_id = :'pp2' and kind = 'yes' \gset
+select id as pp3_yes from public.outcomes where prop_id = :'pp3' and kind = 'yes' \gset
+select id as pp4_yes from public.outcomes where prop_id = :'pp4' and kind = 'yes' \gset
+
+\echo '--- parlays: access'
+set role anon;
+select tests.throws(format($$select public.place_parlay(array[%L, %L]::uuid[], array[2, 1.5], 10)$$, :'pa_home', :'pb_home'), '%permission denied%');
+select tests.throws('select * from public.parlays', '%permission denied%');
+reset role;
+set role authenticated;
+set request.jwt.claim.sub = 'e0000000-0000-0000-0000-000000000005';
+select tests.throws(format($$insert into public.parlays (user_id, stake, odds, potential_payout) values (%L, 1, 2, 2)$$, :'erin'), '%permission denied%');
+select tests.throws($$update public.parlays set status = 'won'$$, '%permission denied%');
+select tests.throws($$delete from public.parlay_legs$$, '%permission denied%');
+select tests.throws($$select public._finish_parlay(gen_random_uuid())$$, '%permission denied%');
+select tests.throws(format($$select public._resolve_parlay_legs(%L, null, true, null)$$, :'pa'), '%permission denied%');
+
+\echo '--- parlays: validation'
+select tests.throws(format($$select public.place_parlay(array[%L]::uuid[], array[2], 10)$$, :'pa_home'), 'A parlay needs 2 to 8 picks');
+select tests.throws(format($$select public.place_parlay(array_fill(%L::uuid, array[9]), array_fill(2::numeric, array[9]), 10)$$, :'pa_home'), 'A parlay needs 2 to 8 picks');
+select tests.throws($$select public.place_parlay(null, null, 10)$$, 'A parlay needs 2 to 8 picks');
+select tests.throws(format($$select public.place_parlay(array[%L, %L]::uuid[], array[2, 1.5], 0)$$, :'pa_home', :'pb_home'), '%greater than 0%');
+select tests.throws(format($$select public.place_parlay(array[%L, %L]::uuid[], array[2], 10)$$, :'pa_home', :'pb_home'), 'Odds are required for every pick');
+select tests.throws(format($$select public.place_parlay(array[%L, %L]::uuid[], array[2, null], 10)$$, :'pa_home', :'pb_home'), 'Odds are required for every pick');
+select tests.throws(format($$select public.place_parlay(array[%L, %L]::uuid[], array[2, 2], 10)$$, :'pa_home', :'pa_home'), 'Each pick can only be added once');
+select tests.throws(format($$select public.place_parlay(array[%L, %L]::uuid[], array[2, 2], 10)$$, :'pa_home', gen_random_uuid()), 'Selection not found');
+select tests.throws(format($$select public.place_parlay(array[%L, %L]::uuid[], array[2, 2], 10)$$, :'pa_home', :'pa_away'), 'Only one pick per market%');
+select tests.throws(format($$select public.place_parlay(array[%L, %L]::uuid[], array[2.5, 1.5], 10)$$, :'pp1_yes', :'pp1_no'), 'Only one pick per market%');
+select tests.throws(format($$select public.place_parlay(array[%L, %L]::uuid[], array[2, 1.4], 10)$$, :'pa_home', :'pb_home'), 'ODDS_CHANGED');
+select tests.throws(format($$select public.place_parlay(array[%L, %L]::uuid[], array[40, 40], 10)$$, :'pd_home', :'pe_home'), 'Combined odds can be at most 1000x%');
+select tests.throws(format($$select public.place_parlay(array[%L, %L]::uuid[], array[2, 1.5], 1001)$$, :'pa_home', :'pb_home'), 'Insufficient balance');
+-- ODDS_CHANGED detail maps each pick to its current odds
+select set_config('t.pa_home', :'pa_home', false), set_config('t.pb_home', :'pb_home', false);
+do $$
+declare v_detail text;
+begin
+  perform public.place_parlay(array[current_setting('t.pa_home')::uuid, current_setting('t.pb_home')::uuid], array[2, 9], 10);
+  raise exception 'FAIL: stale parlay odds accepted';
+exception when raise_exception then
+  if sqlerrm like 'FAIL%' then raise; end if;
+  get stacked diagnostics v_detail = pg_exception_detail;
+  perform tests.ok((v_detail::jsonb ->> current_setting('t.pb_home'))::numeric = 1.50, 'ODDS_CHANGED detail has the current odds');
+end $$;
+
+\echo '--- parlays: placing'
+select public.place_parlay(array[:'pa_home', :'pb_home']::uuid[], array[2, 1.5], 100) as r1 \gset
+select tests.ok((:'r1'::jsonb ->> 'potential_payout')::bigint = 300, 'P1 100 x 2 x 1.5 -> 300');
+select public.place_parlay(array[:'pa_away', :'pb_home']::uuid[], array[2, 1.5], 100) as r2 \gset
+select tests.ok((:'r2'::jsonb ->> 'balance')::bigint = 800, 'P2 placed, balance 800');
+select public.place_parlay(array[:'pa_home', :'pp1_yes']::uuid[], array[2, 2.5], 10) as r3 \gset
+select public.place_parlay(array[:'pg_home', :'pp2_yes']::uuid[], array[2, 2], 50) as r4 \gset
+select public.place_parlay(array[:'pk_home', :'pp3_yes']::uuid[], array[2, 2], 20) as r6 \gset
+select :'r1'::jsonb ->> 'parlay_id' as q1, :'r2'::jsonb ->> 'parlay_id' as q2, :'r3'::jsonb ->> 'parlay_id' as q3,
+       :'r4'::jsonb ->> 'parlay_id' as q4, :'r6'::jsonb ->> 'parlay_id' as q6 \gset
+select tests.ok((public.place_parlay(array[:'ph_home', :'pi_home', :'pj_home']::uuid[], array[1.33, 1.33, 1.33], 7) ->> 'potential_payout')::bigint = 16,
+                'P5 7 x 1.33^3 = 16.47 -> 16');
+select tests.ok((select odds from public.parlays where stake = 7) = 2.352637, 'exact combined odds stored');
+select tests.ok((select count(*) from public.parlays) = 6, 'erin sees her 6 parlays');
+select tests.ok((select count(*) from public.parlay_legs) = 13, 'erin sees her 13 legs');
+select tests.ok((select count(*) from public.transactions where kind = 'bet' and parlay_id is not null) = 6, 'each parlay logged a bet transaction');
+select tests.ok((select balance from public.profiles where id = auth.uid()) = 1000 - 287, 'erin balance after staking 287');
+
+\echo '--- parlays: closed picks are rejected'
+reset role;
+update public.games set starts_at = now() - interval '1 second' where id = :'pf';
+set role authenticated;
+select tests.throws(format($$select public.place_parlay(array[%L, %L]::uuid[], array[2, 2], 10)$$, :'pf_home', :'pa_home'), 'Betting is closed for a game in this parlay');
+reset role;
+update public.games set starts_at = now() + interval '1 day' where id = :'pf';
+set role authenticated;
+set request.jwt.claim.sub = 'a0000000-0000-0000-0000-000000000001';
+select public.void_prop(:'pp4');
+set request.jwt.claim.sub = 'e0000000-0000-0000-0000-000000000005';
+select tests.throws(format($$select public.place_parlay(array[%L, %L]::uuid[], array[2, 2], 10)$$, :'pp4_yes', :'pa_home'), 'Betting is closed for a prop in this parlay');
+
+\echo '--- parlays: RLS'
+set request.jwt.claim.sub = 'b0000000-0000-0000-0000-000000000002';
+select tests.ok((select count(*) from public.parlays) = 0, 'bob sees no parlays');
+select tests.ok((select count(*) from public.parlay_legs) = 0, 'bob sees no parlay legs');
+
+\echo '--- parlays: settlement'
+reset role;
+update public.games set starts_at = now() - interval '1 second' where id in (:'pa', :'pb', :'pg', :'pk');
+set role authenticated;
+set request.jwt.claim.sub = 'a0000000-0000-0000-0000-000000000001';
+select public.settle_game(:'pa', 2, 1);
+reset role;
+select tests.ok((select status from public.parlays where id = :'q1') = 'pending', 'P1 waits for the other leg');
+select tests.ok((select status from public.parlays where id = :'q2') = 'lost', 'P2 lost as soon as one leg lost');
+set role authenticated;
+select public.settle_game(:'pb', 1, 0);
+select public.void_prop(:'pp1');
+select public.settle_game(:'pg', 1, 1);   -- tie, no draw offered -> leg refunded
+select public.void_prop(:'pp2');
+select public.void_game(:'pk');
+reset role;
+select tests.ok((select status || ':' || payout from public.parlays where id = :'q1') = 'won:300', 'P1 won 300');
+select tests.ok((select status || ':' || payout from public.parlays where id = :'q2') = 'lost:0', 'P2 still lost, nothing paid');
+select tests.ok((select status from public.parlay_legs where parlay_id = :'q2' and outcome_id = :'pb_home') = 'won', 'later legs still resolve for display');
+select tests.ok((select status || ':' || payout from public.parlays where id = :'q3') = 'won:20', 'P3 voided prop counts as 1x: 10 x 2 = 20');
+select tests.ok((select status || ':' || payout from public.parlays where id = :'q4') = 'refunded:50', 'P4 all legs refunded -> stake back');
+select tests.ok((select string_agg(status, ',' order by status) from public.parlay_legs where parlay_id = :'q4') = 'refunded,refunded', 'P4 legs refunded (tie without draw, void prop)');
+select tests.ok((select status || ':' || payout from public.parlays where id = :'q6') = 'refunded:20', 'P6 void_game refunds');
+select tests.ok((select status from public.parlays where stake = 7) = 'pending', 'P5 still pending');
+select tests.ok((select balance from public.profiles where id = :'erin') = 1000 - 287 + 300 + 20 + 50 + 20, 'erin balance after settlement');
+select tests.ok((select count(*) from public.transactions where parlay_id is not null and kind in ('payout', 'refund')) = 4, 'one credit per settled-and-paid parlay');
+select tests.ok(not exists (select 1 from public.transactions where bet_id is not null and parlay_id is not null), 'no transaction on two tickets');
+
 \echo '--- ledger invariant: every balance equals the sum of its transactions'
 select tests.ok(not exists (
   select 1 from public.profiles p

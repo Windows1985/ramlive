@@ -256,7 +256,7 @@ function AdminGameCard({ game: g, onChanged }: { game: Game; onChanged: () => vo
           }}>
           <p>{g.home_team} vs {g.away_team}</p>
           <p className="muted">
-            All bets on this game{g.props.length ? ', including player props,' : ''} will be refunded. This can't be undone.
+            All bets on this game{g.props.length ? ', including player props,' : ''} will be refunded. Parlay picks on it count as 1x. This can't be undone.
           </p>
         </ConfirmDialog>
       )}
@@ -434,7 +434,7 @@ function AdminPropRow({ prop: p, game: g, onChanged }: { prop: Prop; game: Game;
             onChanged();
           }}>
           <p>{propLabel(p)}</p>
-          <p className="muted">All bets on this prop will be refunded. This can't be undone.</p>
+          <p className="muted">All bets on this prop will be refunded. Parlay picks on it count as 1x. This can't be undone.</p>
         </ConfirmDialog>
       )}
     </li>

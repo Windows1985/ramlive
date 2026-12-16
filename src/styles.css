@@ -443,3 +443,47 @@ input:focus, select:focus { border-color: var(--accent); outline: none; }
 .admin-props-title { font-size: 1rem; margin: 0; }
 .prop-form { background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; }
 .prop-preview { font-size: 0.9rem; overflow-wrap: anywhere; }
+
+/* ---------- Parlays ---------- */
+.mode-tabs { margin-bottom: 16px; }
+.parlay-bar {
+  position: fixed; z-index: 25;
+  left: 12px; right: 12px; bottom: calc(var(--bottom-h) + 10px + env(safe-area-inset-bottom));
+  min-height: 52px; padding: 0 16px;
+  display: flex; justify-content: space-between; align-items: center; gap: 12px;
+  background: var(--surface-2); color: var(--text);
+  border: 1px solid var(--accent); border-radius: var(--radius);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  font-size: 0.95rem; text-align: left; cursor: pointer;
+}
+.parlay-bar-cta { color: var(--accent); font-weight: 700; white-space: nowrap; }
+.parlay-bar:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.slip-head-actions { display: flex; gap: 4px; }
+.leg-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.leg {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto var(--tap); align-items: center; gap: 8px;
+  padding: 8px 0;
+}
+.leg + .leg { border-top: 1px solid var(--border); }
+.leg-text { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.leg-pick { font-weight: 700; overflow-wrap: anywhere; }
+.leg-odds { font-weight: 700; font-variant-numeric: tabular-nums; }
+.leg-remove {
+  width: var(--tap); height: var(--tap);
+  border: 1px solid var(--border); border-radius: 10px;
+  background: none; color: var(--muted); font-size: 1.3rem; cursor: pointer;
+}
+.leg-remove:hover { color: var(--text); }
+.leg-remove:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.leg-status { font-size: 0.75rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; white-space: nowrap; }
+.leg-status-won { color: var(--accent); }
+.leg-status-lost { color: var(--danger); }
+.leg-status-refunded, .leg-status-pending { color: var(--muted); }
+.with-slip:has(.parlay-bar) .content { padding-bottom: 72px; }
+@media (min-width: 768px) {
+  .parlay-bar { left: 50%; right: auto; width: 480px; transform: translateX(-50%); }
+}
+@media (min-width: 1024px) {
+  .parlay-bar, .slip-close { display: none; }
+  .with-slip:has(.parlay-bar) .content { padding-bottom: 0; }
+}

@@ -29,6 +29,26 @@ export function payout(stake: number, odds: number): number {
   return Math.floor((stake * cents) / 100);
 }
 
+const cents = (odds: number) => BigInt(Math.round(Number(odds) * 100));
+
+/** Exact combined parlay odds as a number (for display). */
+export function parlayOdds(odds: number[]): number {
+  return odds.reduce((acc, o) => acc * Number(o), 1);
+}
+
+/** floor(stake × product of odds), exact with BigInt, matching the database. */
+export function parlayPayout(stake: number, odds: number[]): number {
+  const num = odds.reduce((acc, o) => acc * cents(o), BigInt(stake));
+  return Number(num / 100n ** BigInt(odds.length));
+}
+
+/** True when the combined odds go over the 1000x cap. */
+export function parlayTooBig(odds: number[]): boolean {
+  return odds.reduce((acc, o) => acc * cents(o), 1n) > 1000n * 100n ** BigInt(odds.length);
+}
+
+export const MAX_PARLAY_PICKS = 8;
+
 export function outcomeLabel(game: Pick<Game, 'home_team' | 'away_team'>, kind: OutcomeKind): string {
   if (kind === 'home') return game.home_team;
   if (kind === 'away') return game.away_team;

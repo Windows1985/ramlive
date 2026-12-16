@@ -71,6 +71,35 @@ AFTER=$($PSQL -c "select balance from public.profiles where id = '$DAVE'")
 echo "succeeded=$OK balance $BEFORE -> $AFTER"
 [ "$OK" = 1 ] && [ "$AFTER" = $((BEFORE + 600)) ] || fail "double prop settlement"
 
+echo "--- parlays: 8 simultaneous 250-coin parlays from a 1000-coin balance, then racing settlements"
+FRANK=f0000000-0000-0000-0000-000000000006
+$PSQL -c "insert into auth.users (id, email, raw_user_meta_data) values ('$FRANK', 'frank@example.com', '{\"username\":\"frank\"}')"
+mk() { $PSQL -c "begin; set local role authenticated; set local request.jwt.claim.sub = '$ALICE';
+  select public.create_game('Soccer','PL','$1','$2', now() + interval '1 hour', 2.00, 2.00); commit;" | grep -E '^[0-9a-f-]{36}$'; }
+GA=$(mk Ha Hb); GB=$(mk Hc Hd)
+OA=$($PSQL -c "select id from public.outcomes where game_id = '$GA' and kind = 'home'")
+OB=$($PSQL -c "select id from public.outcomes where game_id = '$GB' and kind = 'home'")
+for i in $(seq 1 8); do
+  ( $PSQL -c "begin; set local role authenticated; set local request.jwt.claim.sub = '$FRANK';
+      select public.place_parlay(array['$OA','$OB']::uuid[], array[2,2], 250); select pg_sleep(0.3); commit;" >"$TMP/q$i.out" 2>&1 && echo ok >"$TMP/q$i.res" || echo err >"$TMP/q$i.res" ) &
+done
+wait
+OK=$(cat "$TMP"/q*.res | grep -c ok)
+BAL=$($PSQL -c "select balance from public.profiles where id = '$FRANK'")
+echo "succeeded=$OK balance=$BAL"
+[ "$OK" = 4 ] && [ "$BAL" = 0 ] || fail "parlay double spend"
+$PSQL -c "update public.games set starts_at = now() - interval '1 second' where id in ('$GA', '$GB')"
+for g in $GA $GA $GB $GB; do
+  ( $PSQL -c "begin; set local role authenticated; set local request.jwt.claim.sub = '$ALICE';
+      select public.settle_game('$g', 1, 0); select pg_sleep(0.2); commit;" >/dev/null 2>&1 ) &
+done
+wait
+BAL=$($PSQL -c "select balance from public.profiles where id = '$FRANK'")
+PAID=$($PSQL -c "select count(*) from public.transactions where user_id = '$FRANK' and kind = 'payout'")
+WON=$($PSQL -c "select count(*) from public.parlays where user_id = '$FRANK' and status = 'won'")
+echo "balance=$BAL payouts=$PAID won=$WON"
+[ "$BAL" = 4000 ] && [ "$PAID" = 4 ] && [ "$WON" = 4 ] || fail "parlay settlement race"
+
 LEDGER=$($PSQL -c "select count(*) from public.profiles p where p.balance <> (select coalesce(sum(amount),0) from public.transactions t where t.user_id = p.id)")
 [ "$LEDGER" = 0 ] || fail "ledger mismatch"
 rm -rf "$TMP"

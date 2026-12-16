@@ -11,7 +11,7 @@ A simple sports prediction game played with **free, worthless coins**. You can't
 - New users get 1,000 coins. A trigger on `auth.users` creates the profile and logs the transaction.
 - The browser is treated as untrusted:
   - It can only **read** data, and RLS limits it to the user's own profile, bets and transactions.
-  - Every write goes through a `SECURITY DEFINER` Postgres function: `place_bet`, `create_game`, `update_game`, `settle_game`, `void_game`, `adjust_balance`.
+  - Every write goes through a `SECURITY DEFINER` Postgres function: `place_bet`, `place_parlay`, `create_game`, `update_game`, `settle_game`, `void_game`, `adjust_balance` and the prop functions.
   - Each function sets `search_path = ''`. Execute is revoked from `public` and `anon` and granted to `authenticated` only. Every admin function checks the `admins` table itself.
 - `place_bet` takes the user from `auth.uid()` and the real odds from the database:
   - It rejects the bet with `ODDS_CHANGED` (new odds in the error details) if the odds the user saw are stale.
@@ -23,7 +23,7 @@ A simple sports prediction game played with **free, worthless coins**. You can't
 - Every balance change writes a row to `transactions`, and `balance >= 0` is a CHECK constraint.
 
 ```
-supabase/migrations/   schema, RLS and grants, functions, player props (apply in filename order)
+supabase/migrations/   schema, RLS and grants, functions, player props, parlays (apply in filename order)
 supabase/tests/        local Postgres test suite (security + concurrency)
 scripts/               live API attack test (non-admin, publishable key only)
 src/                   React app
@@ -115,6 +115,31 @@ The database enforces the same rules as for the winner market:
 - Rows are locked while bets are placed.
 - Each prop can be settled or voided only once.
 
+## Parlays
+
+On the Games page, switch to **Parlay** and tap 2 to 8 results. Each pick can be a game winner or a player prop. Every pick must win, and the odds multiply: 2x and 1.5x make 3x.
+
+- Only one pick per market is allowed. Tapping the other team, or the other side of a prop, swaps the pick.
+- A game winner and a prop from the same game can go in the same parlay.
+- Combined odds are capped at 1000x.
+- On mobile, picks collect in a bar above the bottom nav; tap **Review** to open the slip. On desktop the slip stays in the side panel.
+
+`place_parlay(outcome_ids, seen_odds, stake)` follows the same rules as `place_bet`:
+
+- It checks every pick against the database.
+- It rejects the parlay with `ODDS_CHANGED` if any pick's odds are stale. The error details hold the current odds as JSON (outcome id → odds).
+- Each pick must be in an open game (database clock) and, for props, an open prop.
+- It locks games, then props, then the profile.
+- It stores each pick's odds.
+
+Settling works automatically: `settle_game`, `void_game`, `settle_prop` and `void_prop` also resolve parlay picks.
+
+- A parlay loses as soon as one pick loses.
+- A voided or refunded pick (including a tie with no Draw) counts as 1x, so the parlay pays on the remaining picks.
+- If every pick is refunded, the stake is refunded.
+- Payout is `floor(stake × product of the winning picks' odds)`.
+- Settlement functions take one advisory lock, so they run one at a time. This means a parlay is paid exactly once, with no deadlocks.
+
 ## 5. Make your account the first admin
 
 Sign up in the app first. Then, in **Supabase > SQL Editor** (which runs as the database owner, so it bypasses RLS), run:
@@ -152,12 +177,14 @@ These cover:
 - ties with and without Draw
 - voids
 - balance adjustments
+- player props and parlays: validation, RLS, wins, early losses, void picks, full refunds
 - the ledger invariant
 
 The concurrency tests use real parallel sessions:
 
 - 10 simultaneous bets against a 1,000-coin balance
 - two simultaneous `settle_game` calls
+- 8 simultaneous parlays against a 1,000-coin balance, then racing settlements of both games (each parlay is paid once)
 - `void_game` and `settle_game` racing each other
 
 **Live API attack test.** This runs against the real project with only the publishable key. Give it a **non-admin** account:
