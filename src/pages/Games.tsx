@@ -1,10 +1,14 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '../supabase';
 import { GAME_SELECT, normalizeGames, withOdds } from '../api';
 import type { Game, Outcome, Prop, Selection } from '../types';
 import { MAX_PARLAY_PICKS, chanceFromOdds, errorMessage, formatTime, oddsX, outcomeLabel, propLabel, sortOutcomes } from '../util';
 import BetSlip from '../components/BetSlip';
 import ParlaySlip from '../components/ParlaySlip';
+import { sfx } from '../juice/audio';
+import { flyChip, haptic, pop, shake } from '../juice/fx';
+
+type Move = 'up' | 'down';
 import { Empty, ErrorState, Loading } from '../components/States';
 
 export default function Games() {
@@ -18,6 +22,25 @@ export default function Games() {
   const [legs, setLegs] = useState<Selection[]>([]);
   const [parlayOpen, setParlayOpen] = useState(false);
   const [limitHit, setLimitHit] = useState(false);
+  const [moves, setMoves] = useState<Record<string, Move>>({});
+  const lastOdds = useRef(new Map<string, number>());
+
+  /** Sportsbook-style odds movement: flash the price green (longer) or red (shorter) for a moment. */
+  const markMoves = useCallback((changes: Record<string, Move>) => {
+    if (!Object.keys(changes).length) return;
+    setMoves((m) => ({ ...m, ...changes }));
+    window.setTimeout(() => setMoves((m) => {
+      const next = { ...m };
+      for (const id of Object.keys(changes)) delete next[id];
+      return next;
+    }), 2600);
+  }, []);
+
+  const noteOdds = useCallback((id: string, odds: number) => {
+    const prev = lastOdds.current.get(id);
+    lastOdds.current.set(id, Number(odds));
+    return prev !== undefined && prev !== Number(odds) ? (Number(odds) > prev ? 'up' : 'down') : null;
+  }, []);
 
   const load = useCallback(async () => {
     setError(null);
@@ -32,6 +55,14 @@ export default function Games() {
       return;
     }
     const fresh = normalizeGames(data);
+    const changes: Record<string, Move> = {};
+    for (const g of fresh) {
+      for (const o of [...g.outcomes, ...g.props.flatMap((p) => p.outcomes)]) {
+        const mv = noteOdds(o.id, o.odds);
+        if (mv) changes[o.id] = mv;
+      }
+    }
+    markMoves(changes);
     setGames(fresh);
     // Drop parlay picks that can no longer be bet on, and pick up current odds.
     const current = new Map<string, Selection>();
@@ -40,7 +71,7 @@ export default function Games() {
       for (const p of g.props) if (p.status === 'open') for (const o of p.outcomes) current.set(o.id, { game: g, outcome: o, prop: p });
     }
     setLegs((ls) => ls.flatMap((l) => current.get(l.outcome.id) ?? []));
-  }, []);
+  }, [markMoves, noteOdds]);
 
   useEffect(() => {
     void load();
@@ -54,33 +85,62 @@ export default function Games() {
   const visible = (games ?? []).filter((g) => (!sport || g.sport === sport) && (!league || g.league === league));
 
   function onOddsChanged(outcomeId: string, odds: number) {
+    const mv = noteOdds(outcomeId, odds);
+    if (mv) markMoves({ [outcomeId]: mv });
     setGames((gs) => (gs ? withOdds(gs, outcomeId, odds) : gs));
     setSelection((s) => (s && s.outcome.id === outcomeId ? { ...s, outcome: { ...s.outcome, odds } } : s));
   }
 
   function onParlayOddsChanged(current: Record<string, number>) {
+    const changes: Record<string, Move> = {};
+    for (const [id, o] of Object.entries(current)) {
+      const mv = noteOdds(id, o);
+      if (mv) changes[id] = mv;
+    }
+    markMoves(changes);
     setGames((gs) => (gs ? Object.entries(current).reduce((acc, [id, o]) => withOdds(acc, id, o), gs) : gs));
     setLegs((ls) => ls.map((l) => (current[l.outcome.id] !== undefined
       ? { ...l, outcome: { ...l.outcome, odds: current[l.outcome.id] } } : l)));
   }
 
   /** Tap in parlay mode: remove the pick, swap it within the same market, or add it. */
-  function togglePick(pick: Selection) {
+  function togglePick(pick: Selection, el: HTMLElement) {
     const market = (s: Selection) => s.prop?.id ?? `game:${s.game.id}`;
     setLimitHit(false);
     if (legs.some((l) => l.outcome.id === pick.outcome.id)) {
       setLegs(legs.filter((l) => l.outcome.id !== pick.outcome.id));
-    } else if (legs.some((l) => market(l) === market(pick))) {
+      sfx.remove();
+      haptic(6);
+      return;
+    }
+    let count = legs.length + 1;
+    if (legs.some((l) => market(l) === market(pick))) {
       setLegs(legs.map((l) => (market(l) === market(pick) ? pick : l)));
+      count = legs.length;
     } else if (legs.length >= MAX_PARLAY_PICKS) {
       setLimitHit(true);
+      sfx.error();
+      haptic([30, 40, 30]);
+      shake(el);
+      return;
     } else {
       setLegs([...legs, pick]);
     }
+    // Combo feedback: pitch climbs with each pick, and a chip flies into the slip.
+    sfx.combo(count);
+    haptic(12);
+    pop(el);
+    requestAnimationFrame(() => {
+      const desktop = window.matchMedia('(min-width: 1024px)').matches;
+      const target = document.querySelector(desktop ? 'aside.slip .slip-title' : '.parlay-bar');
+      void flyChip(el, target, oddsX(pick.outcome.odds)).then(() => pop(target, 1.4));
+    });
   }
 
   function switchMode(next: 'single' | 'parlay') {
     if (next === mode) return;
+    sfx.tick();
+    haptic(5);
     if (next === 'parlay' && selection && legs.length === 0) setLegs([selection]);
     setSelection(null);
     setParlayOpen(false);
@@ -99,12 +159,23 @@ export default function Games() {
 
   function renderOutcome(g: Game, o: Outcome, prop?: Prop) {
     const active = mode === 'parlay' ? legs.some((l) => l.outcome.id === o.id) : selection?.outcome.id === o.id;
+    const mv = moves[o.id];
     return (
-      <button key={o.id} className={`outcome${active ? ' active' : ''}`} aria-pressed={active}
+      <button key={o.id} className={`outcome${active ? ' active' : ''}${mv ? ` odds-${mv}` : ''}`} aria-pressed={active}
         aria-label={`${prop ? `${outcomeLabel(g, o.kind)}, ${propLabel(prop)}` : outcomeLabel(g, o.kind)}, pays ${oddsX(o.odds)}`}
-        onClick={() => (mode === 'parlay' ? togglePick({ game: g, outcome: o, prop }) : setSelection({ game: g, outcome: o, prop }))}>
+        onClick={(e) => {
+          const el = e.currentTarget;
+          if (mode === 'parlay') return togglePick({ game: g, outcome: o, prop }, el);
+          sfx.tap();
+          haptic(8);
+          pop(el);
+          setSelection({ game: g, outcome: o, prop });
+        }}>
         <span className="outcome-label">{outcomeLabel(g, o.kind)}</span>
-        <span className="outcome-odds">{oddsX(o.odds)}</span>
+        <span className="outcome-odds" key={`${o.odds}`}>
+          {mv && <span className="odds-arrow" aria-hidden="true">{mv === 'up' ? '▲' : '▼'}</span>}
+          {oddsX(o.odds)}
+        </span>
         <span className="outcome-chance">{chanceFromOdds(o.odds)}% chance</span>
       </button>
     );
@@ -156,11 +227,11 @@ export default function Games() {
         )}
 
         <ul className="list">
-          {visible.map((g) => {
+          {visible.map((g, gi) => {
             const props = g.props.filter((p) => p.status === 'open');
             const expanded = openProps.has(g.id);
             return (
-              <li key={g.id} className="card">
+              <li key={g.id} className="card card-enter" style={{ animationDelay: `${Math.min(gi, 8) * 45}ms` }}>
                 <div className="card-meta">
                   <span>{g.sport} · {g.league}</span>
                   <time dateTime={g.starts_at}>{formatTime(g.starts_at)}</time>
@@ -176,12 +247,12 @@ export default function Games() {
 
                 {props.length > 0 && (
                   <div className="props">
-                    <button className="props-toggle" aria-expanded={expanded} onClick={() => toggleProps(g.id)}>
+                    <button className="props-toggle" aria-expanded={expanded} onClick={() => { sfx.tick(); toggleProps(g.id); }}>
                       <span>Player props · {props.length}</span>
                       <span aria-hidden="true" className="chevron">{expanded ? '−' : '+'}</span>
                     </button>
                     {expanded && (
-                      <ul className="prop-list">
+                      <ul className="prop-list props-open">
                         {props.map((p) => (
                           <li key={p.id} className="prop">
                             <p className="prop-label">{propLabel(p)}</p>

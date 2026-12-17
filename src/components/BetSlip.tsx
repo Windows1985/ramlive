@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { supabase } from '../supabase';
 import { useAuth } from '../auth';
+import CountUp from '../juice/CountUp';
+import { sfx } from '../juice/audio';
+import { balanceEl, flyCoins, haptic, pop, shake } from '../juice/fx';
 import type { Selection } from '../types';
 import { chanceFromOdds, errorMessage, formatCoins, formatTime, oddsX, outcomeLabel, payout, propLabel } from '../util';
 
@@ -27,6 +30,7 @@ export default function BetSlip({ selection, onClose, onOddsChanged, onStale }: 
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [placed, setPlaced] = useState<Placed | null>(null);
+  const formRef = useRef<HTMLFormElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const outcomeId = selection?.outcome.id;
@@ -57,6 +61,9 @@ export default function BetSlip({ selection, onClose, onOddsChanged, onStale }: 
     setBusy(false);
 
     if (error) {
+      sfx.error();
+      haptic([30, 50, 30]);
+      shake(formRef.current);
       if (error.message === 'ODDS_CHANGED') {
         const newOdds = Number(error.details);
         onOddsChanged(selection.outcome.id, newOdds);
@@ -69,6 +76,11 @@ export default function BetSlip({ selection, onClose, onOddsChanged, onStale }: 
     }
 
     const result = data as { balance: number; odds: number; potential_payout: number };
+    // Coins leave the balance and land in the slip; the header rolls down as they go.
+    sfx.placed();
+    haptic([10, 30, 20]);
+    const slipEl = document.querySelector('aside.slip .slip-title');
+    void flyCoins(balanceEl(), slipEl, Math.min(12, 3 + Math.round(Math.log2(stake))), (i) => sfx.coin(i)).then(() => pop(document.querySelector('.ticket-stamp'), 1.2));
     setBalance(result.balance);
     setPlaced({
       label: selection.prop
@@ -98,12 +110,15 @@ export default function BetSlip({ selection, onClose, onOddsChanged, onStale }: 
 
         {selection && placed && (
           <div className="slip-body">
-            <p className="success-text" role="status">Bet placed</p>
+            <div className="ticket-stamp" role="status">
+              <svg className="stamp-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
+              <span>Bet placed</span>
+            </div>
             <dl className="kv">
               <dt>Pick</dt><dd>{placed.label}</dd>
               <dt>Stake</dt><dd>{formatCoins(placed.stake)}</dd>
               <dt>Odds</dt><dd>{oddsX(placed.odds)}</dd>
-              <dt>Returns if it wins</dt><dd>{formatCoins(placed.payout)}</dd>
+              <dt>Returns if it wins</dt><dd><CountUp className="payout-value" value={placed.payout} format={formatCoins} duration={900} /></dd>
               <dt>Profit</dt><dd>+{formatCoins(placed.payout - placed.stake)}</dd>
             </dl>
             <button className="btn btn-secondary btn-block" onClick={onClose}>Done</button>
@@ -111,7 +126,7 @@ export default function BetSlip({ selection, onClose, onOddsChanged, onStale }: 
         )}
 
         {selection && !placed && (
-          <form className="slip-body" onSubmit={submit}>
+          <form ref={formRef} className="slip-body" onSubmit={submit}>
             <div>
               <p className="slip-pick">{outcomeLabel(selection.game, selection.outcome.kind)}</p>
               {selection.prop && <p className="slip-prop">{propLabel(selection.prop)}</p>}
@@ -121,7 +136,7 @@ export default function BetSlip({ selection, onClose, onOddsChanged, onStale }: 
             </div>
             <div className="slip-odds">
               <span className="muted">Odds</span>
-              <span className="odds-value">
+              <span className="odds-value" key={selection.outcome.odds}>
                 {oddsX(selection.outcome.odds)}
                 <span className="muted odds-chance"> · {chanceFromOdds(selection.outcome.odds)}% chance</span>
               </span>
@@ -137,7 +152,7 @@ export default function BetSlip({ selection, onClose, onOddsChanged, onStale }: 
             <div className="slip-return">
               <div className="slip-odds">
                 <span className="muted">If it wins, you get back</span>
-                <span className="payout-value">{stakeValid ? formatCoins(payout(stake, selection.outcome.odds)) : '—'}</span>
+                <span className="payout-value">{stakeValid ? <CountUp value={payout(stake, selection.outcome.odds)} format={formatCoins} duration={350} /> : '—'}</span>
               </div>
               {stakeValid && (
                 <p className="muted small slip-profit">

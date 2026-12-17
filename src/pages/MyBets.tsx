@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
-import { supabase } from '../supabase';
-import type { Bet, BetStatus, Parlay, ParlayLeg } from '../types';
-import { errorMessage, formatCoins, formatTime, oddsX, outcomeLabel, propLabel } from '../util';
+import type { BetStatus } from '../types';
+import { credited, fetchTickets, type Ticket } from '../api';
+import { LegRow, detail } from '../components/TicketParts';
+import { sfx } from '../juice/audio';
+import { winTier } from '../juice/Results';
+import { errorMessage, formatCoins, oddsX, outcomeLabel, propLabel } from '../util';
 import { Empty, ErrorState, Loading } from '../components/States';
 
 const TABS: { key: BetStatus; label: string }[] = [
@@ -11,41 +14,6 @@ const TABS: { key: BetStatus; label: string }[] = [
   { key: 'refunded', label: 'Refunded' },
 ];
 
-const PROP_COLS = 'player, stat, threshold, status, result_value';
-const GAME_COLS = 'home_team, away_team, league, sport, starts_at, status, home_score, away_score';
-
-type Ticket = ({ type: 'bet' } & Bet) | ({ type: 'parlay' } & Parlay);
-
-/** "Final 2–1", "Final: 12 rebounds", "Prop void" or the start time. */
-function detail(g: Bet['games'], prop: Bet['outcomes']['props']): string {
-  if (prop) {
-    if (prop.status === 'settled') return `Final: ${prop.result_value} ${prop.stat}`;
-    if (prop.status === 'void' || g.status === 'void') return 'Prop void';
-    return formatTime(g.starts_at);
-  }
-  if (g.status === 'void') return 'Game void';
-  if (g.status === 'settled' && g.home_score !== null) return `Final ${g.home_score}–${g.away_score}`;
-  return formatTime(g.starts_at);
-}
-
-const LEG_STATUS: Record<BetStatus, string> = { pending: 'Pending', won: 'Won', lost: 'Lost', refunded: 'Void 1x' };
-
-function LegRow({ leg }: { leg: ParlayLeg }) {
-  const g = leg.outcomes.games;
-  const prop = leg.outcomes.props;
-  return (
-    <li className="leg">
-      <div className="leg-text">
-        <p className="leg-pick">{outcomeLabel(g, leg.outcomes.kind)}</p>
-        {prop && <p className="slip-prop">{propLabel(prop)}</p>}
-        <p className="muted small">{g.home_team} vs {g.away_team} · {detail(g, prop)}</p>
-      </div>
-      <span className="leg-odds">{oddsX(leg.odds)}</span>
-      <span className={`leg-status leg-status-${leg.status}`}>{LEG_STATUS[leg.status]}</span>
-    </li>
-  );
-}
-
 export default function MyBets() {
   const [bets, setBets] = useState<Ticket[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -53,28 +21,11 @@ export default function MyBets() {
 
   const load = useCallback(async () => {
     setError(null);
-    // RLS returns only the signed-in user's bets and parlays.
-    const [singles, parlays] = await Promise.all([
-      supabase
-        .from('bets')
-        .select(`id, stake, odds, potential_payout, status, created_at, games(${GAME_COLS}), outcomes!bets_outcome_id_fkey(kind, prop_id, props!outcomes_prop_id_fkey(${PROP_COLS}))`)
-        .order('created_at', { ascending: false }),
-      supabase
-        .from('parlays')
-        .select(`id, stake, odds, potential_payout, payout, status, created_at, parlay_legs(id, odds, status, outcomes!parlay_legs_outcome_fkey(kind, prop_id, games!outcomes_game_id_fkey(${GAME_COLS}), props!outcomes_prop_id_fkey(${PROP_COLS})))`)
-        .order('created_at', { ascending: false }),
-    ]);
-    const err = singles.error ?? parlays.error;
-    if (err) {
+    try {
+      setBets(await fetchTickets());
+    } catch (err) {
       setError(errorMessage(err));
-      return;
     }
-    const all: Ticket[] = [
-      ...(singles.data as unknown as Bet[]).map((b) => ({ type: 'bet' as const, ...b })),
-      ...(parlays.data as unknown as Parlay[]).map((p) => ({ type: 'parlay' as const, ...p })),
-    ];
-    all.sort((a, b) => b.created_at.localeCompare(a.created_at));
-    setBets(all);
   }, []);
 
   useEffect(() => {
@@ -90,9 +41,9 @@ export default function MyBets() {
       <div className="tabs" role="tablist">
         {TABS.map((t) => (
           <button key={t.key} role="tab" aria-selected={tab === t.key} className={`tab${tab === t.key ? ' active' : ''}`}
-            onClick={() => setTab(t.key)}>
+            onClick={() => { if (tab !== t.key) sfx.tick(); setTab(t.key); }}>
             {t.label}
-            {bets && <span className="tab-count">{count(t.key)}</span>}
+            {bets && <span className="tab-count" key={count(t.key)}>{count(t.key)}</span>}
           </button>
         ))}
       </div>
@@ -104,10 +55,10 @@ export default function MyBets() {
       )}
 
       <ul className="list">
-        {shown.map((b) => {
-          const paid = b.status === 'pending' ? b.potential_payout
-            : b.type === 'parlay' ? (b.payout ?? 0)
-            : b.status === 'won' ? b.potential_payout : b.status === 'refunded' ? b.stake : 0;
+        {shown.map((b, bi) => {
+          const paid = b.status === 'pending' ? b.potential_payout : credited(b);
+          const cls = `card card-enter ticket-${b.status}${b.status === 'won' ? ` tier-${winTier(b)}` : ''}`;
+          const delay = { animationDelay: `${Math.min(bi, 8) * 45}ms` };
           const paidLabel = b.status === 'pending' ? 'Returns if won' : b.status === 'refunded' ? 'Refunded' : 'Paid out';
           const kv = (
             <dl className="kv kv-row">
@@ -118,7 +69,7 @@ export default function MyBets() {
           );
           if (b.type === 'parlay') {
             return (
-              <li key={b.id} className="card">
+              <li key={b.id} className={cls} style={delay}>
                 <div className="card-meta">
                   <span>Parlay · {b.parlay_legs.length} picks</span>
                   <span className={`badge badge-${b.status}`}>{b.status}</span>
@@ -133,7 +84,7 @@ export default function MyBets() {
           const g = b.games;
           const prop = b.outcomes.props;
           return (
-            <li key={b.id} className="card">
+            <li key={b.id} className={cls} style={delay}>
               <div className="card-meta">
                 <span>{g.league}</span>
                 <span className={`badge badge-${b.status}`}>{b.status}</span>

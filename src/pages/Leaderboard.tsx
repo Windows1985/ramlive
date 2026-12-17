@@ -3,6 +3,7 @@ import { supabase } from '../supabase';
 import { useAuth } from '../auth';
 import { errorMessage, formatCoins } from '../util';
 import { Empty, ErrorState, Loading } from '../components/States';
+import CountUp from '../juice/CountUp';
 
 interface Row {
   username: string;
@@ -35,10 +36,11 @@ export default function Leaderboard() {
       {rows && rows.length > 0 && (
         <ol className="board">
           {rows.map((r, i) => (
-            <li key={r.username} className={`board-row${r.username === profile?.username ? ' me' : ''}`}>
-              <span className="rank">{i + 1}</span>
+            <li key={r.username} className={`board-row card-enter${r.username === profile?.username ? ' me' : ''}${i < 3 ? ` podium podium-${i + 1}` : ''}`}
+              style={{ animationDelay: `${Math.min(i, 12) * 35}ms` }}>
+              <span className="rank">{i < 3 ? ['🥇', '🥈', '🥉'][i] : i + 1}</span>
               <span className="board-name">{r.username}{r.username === profile?.username ? ' (you)' : ''}</span>
-              <span className="board-balance">{formatCoins(r.balance)}</span>
+              <span className="board-balance"><CountUp value={r.balance} start={0} format={formatCoins} duration={900} /></span>
             </li>
           ))}
         </ol>

@@ -140,6 +140,24 @@ Settling works automatically: `settle_game`, `void_game`, `settle_prop` and `voi
 - Payout is `floor(stake × product of the winning picks' odds)`.
 - Settlement functions take one advisory lock, so they run one at a time. This means a parlay is paid exactly once, with no deadlocks.
 
+## Feedback, sound and the results reveal
+
+Everything is built in: CSS, the Web Animations API, a small canvas confetti system and sounds generated with Web Audio. There are no new dependencies and no audio files.
+
+- **Taps:** buttons squash on tap, and odds that move flash green (▲) or red (▼).
+- **Parlays:** each pick flies into the parlay bar with a chime that climbs in pitch. The bar glows more the more picks it holds.
+- **Placing a bet:** coins fly out of your balance, the header rolls down, and the slip stamps "Bet placed".
+- **Results reveal:** when a bet settles, the next visit opens a pack-style reveal. The card charges up, then flips.
+  - Winning cards leak light beams just before they flip.
+  - The size of the celebration depends on the win: parlays and odds of 5x or more get gold confetti and a flash.
+  - **Collect** sends coins into the header balance, which counts up.
+  - Winnings stay out of the header balance until they are revealed. **Skip · reveal all** clears the queue at once.
+  - Losses flip quietly. Nothing celebrates a loss.
+- **First visit on a device:** earlier results are marked as seen, so nobody gets a flood of old reveals.
+- **Sound:** the speaker button in the header mutes it. The choice is remembered on that device.
+- **Vibration:** phones that support it vibrate on key moments.
+- **Reduced motion:** with *prefers-reduced-motion*, all movement is removed but colour feedback stays.
+
 ## 5. Make your account the first admin
 
 Sign up in the app first. Then, in **Supabase > SQL Editor** (which runs as the database owner, so it bypasses RLS), run:

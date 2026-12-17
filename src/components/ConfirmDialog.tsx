@@ -1,5 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { errorMessage } from '../util';
+import { sfx } from '../juice/audio';
+import { haptic, shake } from '../juice/fx';
 
 interface Props {
   title: string;
@@ -26,8 +28,14 @@ export default function ConfirmDialog({ title, children, confirmLabel, danger, o
     setError(null);
     try {
       await onConfirm();
+      if (danger) sfx.remove();
+      else sfx.placed();
+      haptic([10, 30, 20]);
       onClose();
     } catch (e) {
+      sfx.error();
+      haptic([30, 50, 30]);
+      shake(document.querySelector('.dialog'));
       setError(errorMessage(e));
       setBusy(false);
     }

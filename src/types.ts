@@ -47,6 +47,7 @@ export interface Bet {
   potential_payout: number;
   status: BetStatus;
   created_at: string;
+  settled_at: string | null;
   games: Pick<Game, 'home_team' | 'away_team' | 'league' | 'sport' | 'starts_at' | 'status' | 'home_score' | 'away_score'>;
   outcomes: Pick<Outcome, 'kind' | 'prop_id'> & {
     props: Pick<Prop, 'player' | 'stat' | 'threshold' | 'status' | 'result_value'> | null;
@@ -78,5 +79,6 @@ export interface Parlay {
   payout: number | null;
   status: BetStatus;
   created_at: string;
+  settled_at: string | null;
   parlay_legs: ParlayLeg[];
 }

@@ -1,6 +1,9 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { supabase } from '../supabase';
 import { useAuth } from '../auth';
+import CountUp from '../juice/CountUp';
+import { sfx } from '../juice/audio';
+import { balanceEl, flyCoins, haptic, pop, shake } from '../juice/fx';
 import type { Selection } from '../types';
 import {
   errorMessage, formatCoins, oddsX, outcomeLabel, parlayOdds, parlayPayout, parlayTooBig, propLabel,
@@ -33,6 +36,7 @@ export default function ParlaySlip({ legs, open, onOpen, onClose, onRemove, onCl
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [placed, setPlaced] = useState<Placed | null>(null);
+  const formRef = useRef<HTMLFormElement>(null);
 
   const key = legs.map((l) => l.outcome.id).join(',');
   useEffect(() => {
@@ -63,6 +67,9 @@ export default function ParlaySlip({ legs, open, onOpen, onClose, onRemove, onCl
     setBusy(false);
 
     if (error) {
+      sfx.error();
+      haptic([30, 50, 30]);
+      shake(formRef.current);
       if (error.message === 'ODDS_CHANGED') {
         let current: Record<string, number> = {};
         try {
@@ -92,6 +99,11 @@ export default function ParlaySlip({ legs, open, onOpen, onClose, onRemove, onCl
     }
 
     const result = data as { balance: number; odds: number; potential_payout: number };
+    // Coins leave the balance and land in the slip; the header rolls down as they go.
+    sfx.placed();
+    haptic([10, 30, 20]);
+    const slipEl = document.querySelector('aside.slip .slip-title');
+    void flyCoins(balanceEl(), slipEl, Math.min(12, 3 + Math.round(Math.log2(stake))), (i) => sfx.coin(i)).then(() => pop(document.querySelector('.ticket-stamp'), 1.2));
     setBalance(result.balance);
     setPlaced({ picks: legs.length, stake, odds: Number(result.odds), payout: result.potential_payout });
     setStakeText('');
@@ -109,10 +121,13 @@ export default function ParlaySlip({ legs, open, onOpen, onClose, onRemove, onCl
   return (
     <>
       {legs.length > 0 && !showSheet && (
-        <button className="parlay-bar" onClick={onOpen}>
+        <button className={`parlay-bar heat-${Math.min(legs.length, 5)}`} onClick={() => { sfx.tick(); onOpen(); }}>
           <span>
             <strong>Parlay · {legs.length} {legs.length === 1 ? 'pick' : 'picks'}</strong>
-            <span className="muted"> · {enough ? oddsX(parlayOdds(odds)) : 'add 1 more'}</span>
+            <span className="muted"> · </span>
+            {enough
+              ? <CountUp className="bar-odds" value={Math.round(parlayOdds(odds) * 100) / 100} decimals={2} duration={450} format={(n) => oddsX(n)} />
+              : <span className="muted">add 1 more</span>}
           </span>
           <span className="parlay-bar-cta">Review</span>
         </button>
@@ -133,12 +148,15 @@ export default function ParlaySlip({ legs, open, onOpen, onClose, onRemove, onCl
 
         {placed && (
           <div className="slip-body">
-            <p className="success-text" role="status">Parlay placed</p>
+            <div className="ticket-stamp" role="status">
+              <svg className="stamp-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
+              <span>Parlay placed</span>
+            </div>
             <dl className="kv">
               <dt>Picks</dt><dd>{placed.picks}</dd>
               <dt>Stake</dt><dd>{formatCoins(placed.stake)}</dd>
               <dt>Odds</dt><dd>{oddsX(placed.odds)}</dd>
-              <dt>Returns if all win</dt><dd>{formatCoins(placed.payout)}</dd>
+              <dt>Returns if all win</dt><dd><CountUp className="payout-value" value={placed.payout} format={formatCoins} duration={1100} /></dd>
               <dt>Profit</dt><dd>+{formatCoins(placed.payout - placed.stake)}</dd>
             </dl>
             <button className="btn btn-secondary btn-block" onClick={done}>Done</button>
@@ -150,10 +168,10 @@ export default function ParlaySlip({ legs, open, onOpen, onClose, onRemove, onCl
         )}
 
         {!placed && legs.length > 0 && (
-          <form className="slip-body" onSubmit={submit}>
+          <form ref={formRef} className="slip-body" onSubmit={submit}>
             <ul className="leg-list">
               {legs.map((l) => (
-                <li key={l.outcome.id} className="leg">
+                <li key={l.outcome.id} className="leg leg-enter">
                   <div className="leg-text">
                     <p className="leg-pick">{outcomeLabel(l.game, l.outcome.kind)}</p>
                     {l.prop && <p className="slip-prop">{propLabel(l.prop)}</p>}
@@ -170,7 +188,9 @@ export default function ParlaySlip({ legs, open, onOpen, onClose, onRemove, onCl
 
             <div className="slip-odds">
               <span className="muted">Combined odds</span>
-              <span className="odds-value">{enough ? oddsX(parlayOdds(odds)) : '—'}</span>
+              <span className="odds-value combo-odds">
+                {enough ? <CountUp value={Math.round(parlayOdds(odds) * 100) / 100} decimals={2} duration={450} format={(n) => oddsX(n)} /> : '—'}
+              </span>
             </div>
             {!enough && <p className="muted small">Add at least one more pick.</p>}
             {tooBig && <p className="error-text" role="alert">Combined odds can be at most 1000x. Remove a pick.</p>}
@@ -186,7 +206,7 @@ export default function ParlaySlip({ legs, open, onOpen, onClose, onRemove, onCl
             <div className="slip-return">
               <div className="slip-odds">
                 <span className="muted">If every pick wins, you get back</span>
-                <span className="payout-value">{returns !== null ? formatCoins(returns) : '—'}</span>
+                <span className="payout-value">{returns !== null ? <CountUp value={returns} format={formatCoins} duration={350} /> : '—'}</span>
               </div>
               {returns !== null && (
                 <p className="muted small slip-profit">
